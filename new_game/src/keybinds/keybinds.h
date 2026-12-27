@@ -2,7 +2,7 @@
 
 // Unified Keyboard & Mouse (KBM) Keybinding Module.
 //
-// Owns both Modern (24 rebindable actions: 18 On-Foot + 6 decoupled In-Vehicle)
+// Owns both Modern (25 rebindable actions: 19 On-Foot + 6 decoupled In-Vehicle)
 // and Classic 1999 PC (16 keyboard-only actions: 10 Core + 6 Camera) control
 // schemes, JSON persistence in OpenChaos.config.json (controls.scheme,
 // keybinds_modern, keybinds_classic), context-scoped conflict swapping, compact
@@ -51,7 +51,7 @@ inline KbmBind KBM_mbtn(int mbtn) { return { KBM_BIND_MBTN, mbtn }; }
 // ---------------------------------------------------------------------------
 
 enum ModernAction {
-    // On-Foot (18) — conflict context KEYBIND_CTX_MODERN_FOOT
+    // On-Foot (19) — conflict context KEYBIND_CTX_MODERN_FOOT
     KB_MOD_FOOT_MOVE_FORWARD = 0,
     KB_MOD_FOOT_MOVE_BACKWARD,
     KB_MOD_FOOT_MOVE_LEFT,
@@ -62,6 +62,7 @@ enum ModernAction {
     KB_MOD_FOOT_USE,
     KB_MOD_FOOT_TACTICAL,
     KB_MOD_FOOT_AIM,
+    KB_MOD_FOOT_BACKSTEP,
     KB_MOD_FOOT_PUNCH,
     KB_MOD_FOOT_KICK,
     KB_MOD_FOOT_WEAPON_NEXT,

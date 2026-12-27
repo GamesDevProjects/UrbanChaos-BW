@@ -94,7 +94,9 @@ constexpr int ACT_FOOT_USE_KKEY = KKEY_F;
 constexpr int ACT_FOOT_JUMP_KKEY = KKEY_SPACE;
 
 constexpr int ACT_FOOT_JUMP_GBTN = GBTN_SOUTH; // DS: Cross, Xbox: A
-constexpr int ACT_FOOT_SPRINT_GBTN = GBTN_EAST; // DS: Circle, Xbox: B
+constexpr int ACT_FOOT_SPRINT_GBTN = GBTN_L3; // DS: L3, Xbox: LS (press while running)
+constexpr int ACT_FOOT_BACKSTEP_GBTN = GBTN_EAST; // DS: Circle, Xbox: B (dedicated back-step)
+constexpr int ACT_FOOT_CANCEL_GBTN = GBTN_EAST; // DS: Circle, Xbox: B (widget-UI cancel)
 constexpr int ACT_FOOT_STEALTH_GBTN = GBTN_NORTH; // DS: Triangle, Xbox: Y
 constexpr int ACT_FOOT_USE_GBTN = GBTN_WEST; // DS: Square, Xbox: X
 constexpr int ACT_FOOT_KICK_GBTN = GBTN_R1; // DS: R1, Xbox: RB
@@ -190,22 +192,22 @@ constexpr int ACT_FOOT_CAM_TOGGLE_GBTN = GBTN_L1; // DS: L1, Xbox: LB
 
 constexpr int ACT_FOOT_CAMERA_LOOK_GAXIS = GAXIS_RIGHT;
 
-// ---- Zoom / back-walk modifier (L1 / E held) -------------------------------
-// Holding L1 on gamepad or E on keyboard enters the zoom/back-walk modifier
-// (process_zoomwalk): from a standstill it's the zoom/look pose; with the stick
-// it's back-walk. Same GBTN as ACT_FOOT_CAM_TOGGLE_GBTN — L1 doubles as
-// camera-toggle press (edge) and modifier (hold). Two distinct ACT constants for
-// the two semantics on the same button. (Middle mouse is intentionally NOT bound
-// here — reserved for weapon switching.)
+// ---- Zoom / Aim (L1 / E held) & Back-step (Circle / Q held) ----------------
+// Separate actions on both gamepad and KBM:
+//   - Zoom / Aim (L1 / E): pure zoom/look pose (mouse / right stick aims).
+//     L1 also snaps camera behind on zoom entry (ACT_FOOT_CAM_TOGGLE_GBTN).
+//   - Back-step (Circle / Q): dedicated camera-relative walk-backwards button
+//     (hold alone to back up; A/D or stick X steers diagonally).
 
 constexpr int ACT_FOOT_AIM_GBTN = GBTN_L1;
-// Default Modern key (live binding owned by src/keybinds/keybinds_core.cpp).
+// Default Modern keys (live bindings owned by src/keybinds/keybinds_core.cpp).
 constexpr int ACT_FOOT_AIM_KKEY = KKEY_E;
+constexpr int ACT_FOOT_BACKSTEP_KKEY = KKEY_Q;
 
 // In the zoom/look pose the RIGHT stick steers look yaw / pitch. The LEFT stick
-// is reserved for movement (touching it leaves zoom for the back-walk mode — see
-// process_zoomwalk), so it no longer doubles as a look source. Passed as a
-// stick-id arg in input_actions.cpp's aim block.
+// is ignored while Zoom is held (process_zoom_and_backstep), so it never
+// doubles as a look source or cancels zoom. Passed as a stick-id arg in
+// input_actions.cpp's aim block.
 constexpr int ACT_FOOT_AIM_LOOK_GAXIS = GAXIS_RIGHT;
 
 // ---- Start button (INPUT_MASK_START in gameplay) ---------------------------

@@ -1659,12 +1659,11 @@ static constexpr SLONG L2_LEAN_MIN_RAW = 8192; // clear lateral lean (raw camera
 static constexpr SLONG L2_TURN_ACCUM_THRESH = 32; // ≈ 5.6° net turn
 static constexpr SLONG L2_LATERAL_HOLD_TICKS = 15; // suppress the turn source this long after a lateral input
 
-// Back-walk-modifier held flag (gamepad L1 / keyboard E). Set by the zoom/
-// back-walk machine (process_zoomwalk) each tick. Read by other modules that
-// need to know the player is in the back-walk modifier — the camera (fc.cpp:
-// suppress auto get-behind so it doesn't swing behind while retreating) and
-// collision (collide.cpp: lenient bump-into-bench sit while walking backward).
-// Accessed externally via input_backwalk_held().
+// Back-step modifier held flag (gamepad Circle/B, keyboard Q). Set by
+// process_zoom_and_backstep() each tick. Read by other modules that need to
+// know the player is in the back-step modifier — the camera (fc.cpp: suppress
+// auto get-behind while retreating) and collision (collide.cpp: lenient
+// bump-into-bench sit while walking backward). Accessed via input_backwalk_held().
 static bool g_backwalk_held = false;
 
 // OpenChaos: see input_actions.h for purpose.
@@ -1673,125 +1672,66 @@ bool input_backwalk_held(void)
     return g_backwalk_held;
 }
 
-// Zoom / back-walk modifier mode — written once per tick by process_zoomwalk
-// (called from get_hardware_input for whichever input device is active), read by
-// apply_button_input_first_person to decide whether to run the zoom/look pose.
-// The modifier (bound via ACT_FOOT_AIM_* — gamepad L1 / keyboard E) is a HOLD
-// with two modes for the duration of one hold:
-//   PENDING_ZOOM — modifier was pressed with neutral stick/WASD while the
-//          character is still decelerating (STATE_MOVEING); promotes cleanly to
-//          ZOOM as soon as the character comes to a stop, or latches to WALK if
-//          movement input is given before stopping.
-//   ZOOM — aim/look pose (camera pulls close, character pivots in place via
-//          mouse / right stick). Only an intentional backward input (rear cone)
-//          transitions ZOOM → WALK for the rest of the hold; lateral (A/D) or
-//          forward (W) touches are ignored while in ZOOM so accidental lateral
-//          taps cannot silently cancel mouse-aim.
-//   WALK — entered when the modifier is pressed while actively pushing movement
-//          input, or when backing out of ZOOM. Runs the BACK-WALK machine: a
-//          deflection into the rear semicircle walks the character backward
-//          (camera-relative, tank-turn); any other deflection is normal
-//          movement; re-centring re-arms without snapping back into ZOOM.
-enum {
-    ZOOMWALK_OFF = 0,
-    ZOOMWALK_PENDING_ZOOM,
-    ZOOMWALK_ZOOM,
-    ZOOMWALK_WALK,
-};
-static int g_zoomwalk_mode = ZOOMWALK_OFF;
+// Pure Zoom / Aim held flag (gamepad L1 / keyboard E, rebindable). Written once
+// per tick by process_zoom_and_backstep(), read by apply_button_input_first_person
+// and the gamepad camera snap. Completely separate from Back-step.
+static bool g_zoom_active = false;
 
-// Rear-cone slope threshold for leaving ZOOM into WALK (back-walk): requires
-// dy_p > 0 && dy_p * ZOOM_EXIT_BACK_CONE_RATIO >= abs(dx_p) (~±63° around
-// straight back). Covers pure S and S+A/S+D diagonals while preventing pure
-// A/D (even under small camera-vs-character yaw mismatch during zoom ease)
-// and W from accidentally cancelling the zoom/mouse-aim pose.
-static constexpr SLONG ZOOM_EXIT_BACK_CONE_RATIO = 2;
+// Packed 7-bit axis constants for synthesizing the backward movement vector
+// when Back-step is held without holding S / pulling the stick back
+// (0..127 with 64 = centre, matching input_virtual_axis()).
+static constexpr SLONG BACKSTEP_AXIS_CENTRE_PACKED = 64; // AXIS_CENTRE >> 9
+static constexpr SLONG BACKSTEP_AXIS_FULL_DY_PACKED = 63; // full straight-back (+126)
+static constexpr SLONG BACKSTEP_AXIS_DIAG_PACKED = 45; // 64 / sqrt(2) ≈ 45 (±45° steering)
 
-// Shared zoom / back-walk machine: ZOOM (standstill look pose) ↔ WALK (back-walk
-// machine). Called once per tick from get_hardware_input by whichever input
-// device is active (gamepad L1 / keyboard E). Updates g_zoomwalk_mode, sets
-// g_backwalk_held, and drives g_backwalk_regime + m_bForceWalk while walking
-// backward. Camera-frame stick offset: dx_c = right+, dy_c = back+;
-// stick_in_deadzone = stick centred. p_pc = the player character.
-static void process_zoomwalk(bool engaged, SLONG dx_c, SLONG dy_c,
-    bool stick_in_deadzone, Thing* p_pc)
+// Gamepad L3 click-to-sprint latch. Clicking L3 while pushing the left stick
+// toggles sprint on until the stick returns to deadzone, stamina depletes, or
+// the player stops running; holding L3 also sprints directly.
+static bool g_pad_sprint_latched = false;
+
+// Separated Zoom / Aim (L1 / E) and Back-step (Circle / Q) state machine.
+// Called once per tick from get_hardware_input by whichever input device is
+// active. Updates g_zoom_active, g_backwalk_held, g_backwalk_regime, and
+// m_bForceWalk. Camera-frame stick offset: dx_c = right+, dy_c = back+.
+static void process_zoom_and_backstep(bool zoom_held, bool backstep_held,
+    SLONG dx_c, SLONG dy_c, bool stick_in_deadzone, Thing* p_pc)
 {
-    static bool prev_engaged = false;
-    const bool was_engaged = prev_engaged;
-    prev_engaged = engaged;
+    (void)dx_c;
 
-    // BACK-WALK sticky sub-state (used only in WALK):
-    //  - ARMED (stick centred) → await a deflection.
-    //  - ARMED + deflection into the rear semicircle (char-frame dy_p > 0)
-    //    → STICKY_BACK (camera-relative back-walk).
-    //  - ARMED + any other deflection → STICKY_PASS (normal movement).
-    //  - either sticky mode re-arms when the stick re-centres.
-    // Reset to ARMED on the engage edge so a fresh hold always starts disarmed
-    // (a previous hold that ended in STICKY_BACK must not carry over).
-    enum { BW_ARMED,
-        BW_STICKY_BACK,
-        BW_STICKY_PASS };
-    static int bw_state = BW_ARMED;
-    if (!was_engaged)
-        bw_state = BW_ARMED;
+    const bool driving = p_pc && p_pc->Genus.Person
+        && (p_pc->Genus.Person->Flags & FLAG_PERSON_DRIVING);
 
-    g_backwalk_held = engaged;
-
-    if (!engaged) {
-        g_zoomwalk_mode = ZOOMWALK_OFF;
+    if (driving) {
+        g_zoom_active = false;
+        g_backwalk_held = false;
         g_backwalk_regime = BACKWALK_REGIME_NONE;
         return;
     }
 
-    const bool stick_active = !stick_in_deadzone;
-    const bool moving = p_pc && (p_pc->State == STATE_MOVEING);
-
-    // Char-frame stick (camera-considered) for both zoom-exit and back-walk tests.
-    SLONG dx_p = dx_c, dy_p = dy_c;
-    if (p_pc && p_pc->Draw.Tweened)
-        stick_camera_to_char_frame(dx_c, dy_c, get_camera_angle(),
-            p_pc->Draw.Tweened->Angle, &dx_p, &dy_p);
-    const bool stick_in_back_cone = (dy_p > 0);
-    const bool stick_in_zoom_exit_cone = stick_active
-        && (dy_p > 0)
-        && ((int64_t)dy_p * ZOOM_EXIT_BACK_CONE_RATIO >= (int64_t)abs(dx_p));
-
-    if (g_zoomwalk_mode == ZOOMWALK_OFF) {
-        // First held tick: active movement input means WALK; neutral stick
-        // enters ZOOM immediately at standstill or PENDING_ZOOM while the
-        // character finishes decelerating so pressing E right after releasing
-        // WASD doesn't silently fail to activate zoom.
-        if (stick_active)
-            g_zoomwalk_mode = ZOOMWALK_WALK;
-        else if (moving)
-            g_zoomwalk_mode = ZOOMWALK_PENDING_ZOOM;
-        else
-            g_zoomwalk_mode = ZOOMWALK_ZOOM;
-    } else if (g_zoomwalk_mode == ZOOMWALK_PENDING_ZOOM) {
-        if (stick_active)
-            g_zoomwalk_mode = ZOOMWALK_WALK;
-        else if (!moving)
-            g_zoomwalk_mode = ZOOMWALK_ZOOM;
-    } else if (g_zoomwalk_mode == ZOOMWALK_ZOOM) {
-        // Only an intentional backward deflection leaves ZOOM for back-walk;
-        // lateral (A/D) and forward (W) touches stay rooted in ZOOM.
-        if (stick_in_zoom_exit_cone)
-            g_zoomwalk_mode = ZOOMWALK_WALK;
-    }
-    // WALK stays latched until the modifier is released (handled above). Outside
-    // WALK (ZOOM or PENDING_ZOOM) there's no back-walk: re-arm and clear regime.
-    if (g_zoomwalk_mode != ZOOMWALK_WALK) {
-        bw_state = BW_ARMED;
+    // Zoom takes priority when both buttons are held simultaneously.
+    if (zoom_held) {
+        g_zoom_active = true;
+        g_backwalk_held = false;
         g_backwalk_regime = BACKWALK_REGIME_NONE;
         return;
     }
 
-    if (stick_in_deadzone)
-        bw_state = BW_ARMED;
-    else if (bw_state == BW_ARMED)
-        bw_state = stick_in_back_cone ? BW_STICKY_BACK : BW_STICKY_PASS;
+    g_zoom_active = false;
+    g_backwalk_held = backstep_held;
 
-    if (bw_state == BW_STICKY_BACK) {
+    if (!backstep_held) {
+        g_backwalk_regime = BACKWALK_REGIME_NONE;
+        return;
+    }
+
+    // Single-button Back-step: holding Q / Circle walks backwards toward the
+    // camera immediately without requiring S / stick-down (A/D or stick X
+    // steers diagonally; S also works identically). Explicit forward input
+    // (W / stick up past the configured gameplay deadzone) takes priority and
+    // exits back-step cleanly.
+    const SLONG forward_cancel_deadzone = input_gameplay_deadzone_raw();
+    const bool pushing_forward = !stick_in_deadzone && (dy_c < -forward_cancel_deadzone);
+    if (!pushing_forward) {
         g_backwalk_regime = BACKWALK_REGIME_ACTIVE;
         m_bForceWalk = UC_TRUE;
     } else {
@@ -1865,8 +1805,8 @@ static bool compute_l2_roll_dir(Thing* p_person, SLONG sx, SLONG sy,
 //
 // Outputs (file-scope): g_l2_roll_request/_target_angle/_flip_dir (the roll,
 // fired by the dispatch in apply_button_input / _fight), m_bForceWalk (the slow
-// walk, applied in the normal movement path) and the tap window. Back-walk is
-// NOT here — it lives on the separate zoom/back-walk modifier (process_zoomwalk).
+// walk, applied in the normal movement path) and the tap window. Back-step is
+// NOT here — it lives on the dedicated Back-step modifier (process_zoom_and_backstep).
 static void process_l2_tactical(bool engaged, SLONG dx_c, SLONG dy_c,
     bool stick_in_deadzone, Thing* p_pc)
 {
@@ -4440,10 +4380,35 @@ ULONG get_hardware_input(UWORD type)
 
                     process_l2_tactical(l2_engaged, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                    // Zoom / back-walk modifier (L1): held from a standstill =
-                    // zoom; held + stick = back-walk (rear stick → walk backward).
-                    // See process_zoomwalk.
-                    process_zoomwalk(input_btn_held(ACT_FOOT_AIM_GBTN), dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
+                    // Separated Zoom / Aim (L1) and Back-step (Circle/B).
+                    process_zoom_and_backstep(
+                        input_btn_held(ACT_FOOT_AIM_GBTN),
+                        input_btn_held(ACT_FOOT_BACKSTEP_GBTN),
+                        dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
+
+                    // Gamepad L3 sprint: click while pushing stick to toggle sprint
+                    // (auto-clears when stick centres, driving, or stamina runs out);
+                    // holding L3 also sprints directly. Uses press_pending + consume
+                    // so fast clicks between 20 Hz physics ticks are never dropped.
+                    {
+                        Thing* p_pc = NET_PERSON(0);
+                        const bool driving = p_pc && p_pc->Genus.Person
+                            && (p_pc->Genus.Person->Flags & FLAG_PERSON_DRIVING);
+                        const bool l3_held = input_btn_held(ACT_FOOT_SPRINT_GBTN);
+                        const bool l3_pressed = input_btn_press_pending(ACT_FOOT_SPRINT_GBTN);
+                        if (l3_pressed)
+                            input_btn_consume(ACT_FOOT_SPRINT_GBTN);
+                        if (stick_in_deadzone || driving
+                            || (p_pc && p_pc->Genus.Person && p_pc->Genus.Person->Stamina <= 0)) {
+                            g_pad_sprint_latched = false;
+                        } else if (l3_pressed) {
+                            g_pad_sprint_latched = !g_pad_sprint_latched;
+                        }
+                        if (!driving && !stick_in_deadzone && (l3_held || g_pad_sprint_latched)) {
+                            input |= INPUT_MASK_SPRINT;
+                            g_dwLastInputChangeTime = dwCurrentTime;
+                        }
+                    }
                 }
 
                 if (input_btn_held(ACT_FOOT_JUMP_GBTN)) {
@@ -4456,7 +4421,7 @@ ULONG get_hardware_input(UWORD type)
                 // Triangle. INPUT_CAR_PAD_SIREN == INPUT_MASK_KICK, so while
                 // driving the triangle press emits INPUT_MASK_KICK to flip
                 // the siren / lights. INPUT_MASK_CANCEL (widget-UI back-out)
-                // now comes from Circle (see ACT_FOOT_SPRINT_GBTN block below)
+                // now comes from Circle (see ACT_FOOT_CANCEL_GBTN block below)
                 // — modern PlayStation convention: Cross confirms, Circle cancels.
                 if (input_btn_held(ACT_CAR_SIREN_GBTN)) {
                     Thing* p_darci = NET_PERSON(0);
@@ -4499,20 +4464,13 @@ ULONG get_hardware_input(UWORD type)
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
-                // This button doubles as camera-type toggle / force-behind, but
-                // ONLY when the zoom/back-walk modifier enters the ZOOM mode
-                // (standstill). Gating on g_zoomwalk_mode keeps the camera
-                // snap-to-back exclusive to zoom entry — pressing it on the move
-                // enters back-walk (process_zoomwalk) and must NOT jerk the
-                // camera behind the character. In the car this button is the
-                // BRAKE, so the driving guard suppresses it there too.
-                // g_zoomwalk_mode is computed just above (machine runs before
-                // this block), and ZOOM implies the button is held.
+                // L1 snaps camera behind on Zoom entry (in-car L1 is BRAKE, so
+                // driving suppresses it).
                 {
                     Thing* p_drv = NET_PERSON(0);
                     const bool drv_driving = p_drv && p_drv->Genus.Person
                         && (p_drv->Genus.Person->Flags & FLAG_PERSON_DRIVING);
-                    if (!drv_driving && g_zoomwalk_mode == ZOOMWALK_ZOOM) {
+                    if (!drv_driving && g_zoom_active) {
                         input |= INPUT_MASK_CAMERA;
                         g_dwLastInputChangeTime = dwCurrentTime;
                     }
@@ -4600,14 +4558,12 @@ ULONG get_hardware_input(UWORD type)
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
-                // Circle / B — SPRINT (hold while running) AND widget-UI CANCEL
-                // (back-out of in-game dialogs like the form_leave_map "Leave
-                // area?" prompt). CANCEL stays on Circle (the PlayStation "back"
-                // button); INPUT_MASK_CANCEL is read by widget.cpp::FORM_Process
-                // to dismiss in-game forms and harmlessly coexists with SPRINT on
-                // foot (no widget dialog → mask is ignored).
-                if (input_btn_held(ACT_FOOT_SPRINT_GBTN)) {
-                    input |= INPUT_MASK_SPRINT | INPUT_MASK_CANCEL;
+                // Circle / B — widget-UI CANCEL (back-out of in-game dialogs like
+                // the form_leave_map "Leave area?" prompt). On foot, Circle / B
+                // is also the dedicated Back-step modifier (handled above); no
+                // widget dialog open → INPUT_MASK_CANCEL is ignored.
+                if (input_btn_held(ACT_FOOT_CANCEL_GBTN)) {
+                    input |= INPUT_MASK_CANCEL;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
@@ -4683,7 +4639,9 @@ ULONG get_hardware_input(UWORD type)
             input &= 0x0003FFFF;
             g_backwalk_regime = BACKWALK_REGIME_NONE;
             g_backwalk_held = false;
-            g_zoomwalk_mode = ZOOMWALK_OFF;
+            g_zoom_active = false;
+            g_pad_sprint_latched = false;
+            input_btn_consume(ACT_FOOT_SPRINT_GBTN);
             g_l2_roll_request = 0;
             g_l2_engage_window_ticks = 0;
 
@@ -4867,13 +4825,13 @@ ULONG get_hardware_input(UWORD type)
                 const bool stick_in_deadzone = (kb_vx == 0 && kb_vy == 0);
                 process_l2_tactical(ctrl_engaged, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                // Zoom / back-walk modifier on KBM (default E): held from a
-                // standstill = zoom (mouse rotates), held + movement = back-walk.
-                // The KBM counterpart of the gamepad's L1. Gated by
-                // input_gameplay_enabled() so F1-debug suppresses it (matches the
-                // first-person zoom pose gate).
-                const bool e_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_AIM);
-                process_zoomwalk(e_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
+                // Separated Zoom / Aim (default E) and Back-step (default Q) on KBM.
+                // Gated by input_gameplay_enabled() so F1-debug suppresses them.
+                const bool zoom_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_AIM);
+                const bool backstep_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_BACKSTEP);
+                process_zoom_and_backstep(zoom_held, backstep_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
+                g_pad_sprint_latched = false;
+                input_btn_consume(ACT_FOOT_SPRINT_GBTN);
             }
 
             if (input_key_held(ACT_FOOT_INVENTORY_KKEY))
@@ -4899,6 +4857,52 @@ ULONG get_hardware_input(UWORD type)
                 input |= INPUT_MASK_SPRINT;
             if (KEYBINDS_modern_held(KB_MOD_FOOT_STEALTH))
                 input |= INPUT_MASK_STEALTH;
+        }
+    }
+
+    // Single-button Back-step synthesis (KBM Q / Gamepad Circle): when active
+    // without explicit S / rear-stick deflection, synthesize a camera-relative
+    // backward analog vector while preserving any lateral A/D or stick-X
+    // steering so holding Back-step alone backs up cleanly (and + Jump triggers
+    // a backflip).
+    if (g_backwalk_regime == BACKWALK_REGIME_ACTIVE) {
+        const SLONG cur_dx = analogue
+            ? ((SLONG)((input >> 18) & 0x7F) - BACKSTEP_AXIS_CENTRE_PACKED)
+            : 0;
+        const SLONG cur_dy = analogue
+            ? ((SLONG)((input >> 25) & 0x7F) - BACKSTEP_AXIS_CENTRE_PACKED)
+            : 0;
+
+        if (!analogue || cur_dy < BACKSTEP_AXIS_DIAG_PACKED) {
+            SLONG synth_dx = cur_dx;
+            SLONG synth_dy = BACKSTEP_AXIS_FULL_DY_PACKED;
+            if (abs(synth_dx) > BACKSTEP_AXIS_DIAG_PACKED) {
+                synth_dx = (synth_dx > 0) ? BACKSTEP_AXIS_DIAG_PACKED : -BACKSTEP_AXIS_DIAG_PACKED;
+                synth_dy = BACKSTEP_AXIS_DIAG_PACKED;
+            }
+            const SLONG packed_x = BACKSTEP_AXIS_CENTRE_PACKED + synth_dx;
+            const SLONG packed_y = BACKSTEP_AXIS_CENTRE_PACKED + synth_dy;
+            input &= 0x0003FFFF;
+            input |= (ULONG)packed_x << 18;
+            input |= (ULONG)packed_y << 25;
+            analogue = 1;
+        }
+        input &= ~(INPUT_MASK_FORWARDS | INPUT_MASK_MOVE);
+        input |= INPUT_MASK_BACKWARDS;
+        g_dwLastInputChangeTime = dwCurrentTime;
+    }
+
+    // While Zoom / Aim is held on foot during STATE_MOVEING (either KBM or
+    // gamepad), brake to a stop so the character enters Zoom even if movement
+    // keys or stick are still held (never cancels Zoom, never keeps running).
+    if (g_zoom_active) {
+        Thing* p_pc = NET_PERSON(0);
+        if (p_pc && p_pc->State == STATE_MOVEING) {
+            constexpr SLONG ZOOM_BRAKE_AXIS_CENTRE_PACKED = 64; // AXIS_CENTRE >> 9
+            input &= ~INPUT_MOVEMENT_MASK;
+            input &= 0x0003FFFF;
+            input |= ZOOM_BRAKE_AXIS_CENTRE_PACKED << 18;
+            input |= ZOOM_BRAKE_AXIS_CENTRE_PACKED << 25;
         }
     }
 
@@ -4943,9 +4947,8 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
         if (input_gameplay_enabled() && KEYBINDS_classic_held(KB_CLS_FIRST_PERSON)) {
             fpm = UC_TRUE;
         }
-    } else if (g_zoomwalk_mode == ZOOMWALK_ZOOM) {
-        // Modern KBM / Gamepad: zoom/look pose is active only while the
-        // zoom-walk modifier is in ZOOM mode (standstill, neutral stick).
+    } else if (g_zoom_active) {
+        // Modern KBM / Gamepad: pure Zoom / Aim pose while Zoom button is held.
         fpm = UC_TRUE;
     }
 
@@ -4970,11 +4973,10 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
         }
 
         // Zoom-mode look is driven by the RIGHT stick (gamepad) and the mouse
-        // (KBM) only. The LEFT stick / WASD does NOT look here: touching it
-        // leaves zoom for the slow-walk mode (process_zoomwalk), so zoom is
-        // always a rooted pose with a neutral movement stick. (The
-        // INPUT_MASK_MOVE clear further down keeps the pose rooted for the tick
-        // the transition is detected.)
+        // (KBM) only. The LEFT stick / WASD does NOT look or cancel zoom here:
+        // Zoom / Aim is a dedicated rooted pose (process_zoom_and_backstep),
+        // independent of Back-step. (The INPUT_MASK_MOVE clear further down
+        // keeps the pose rooted while zoom is held.)
         //
         // Vertical inverted to match the non-aim camera convention: in non-
         // aim mode right-stick UP raises the orbital camera (so the view
@@ -5011,8 +5013,7 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
             const SLONG STICK_YAW_MAX = zoom_stick_yaw();
 
             // Gamepad sticks — only the RIGHT stick drives yaw + pitch in the
-            // zoom/look pose. The LEFT stick is reserved for movement: touching
-            // it leaves zoom for the slow-walk mode (process_zoomwalk), so
+            // zoom/look pose. The LEFT stick is ignored while Zoom is held, so
             // it must NOT also crank the look here — that was the duplicate
             // rotation we removed. (Pre-rework the left stick was a second look
             // source via a per-axis fallback; that is gone now.)

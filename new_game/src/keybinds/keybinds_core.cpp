@@ -174,11 +174,11 @@ constexpr MouseBtnEntry k_mbtn_table[INPUT_MBTN_COUNT] = {
 };
 
 // ---------------------------------------------------------------------------
-// Modern (24) and Classic (16) default bindings & metadata tables
+// Modern (25) and Classic (16) default bindings & metadata tables
 // ---------------------------------------------------------------------------
 
 constexpr KbmBind k_modern_defaults[KB_MOD_COUNT] = {
-    // On-Foot (18)
+    // On-Foot (19)
     { KBM_BIND_KEY, KKEY_W }, // KB_MOD_FOOT_MOVE_FORWARD
     { KBM_BIND_KEY, KKEY_S }, // KB_MOD_FOOT_MOVE_BACKWARD
     { KBM_BIND_KEY, KKEY_A }, // KB_MOD_FOOT_MOVE_LEFT
@@ -189,6 +189,7 @@ constexpr KbmBind k_modern_defaults[KB_MOD_COUNT] = {
     { KBM_BIND_KEY, KKEY_F }, // KB_MOD_FOOT_USE
     { KBM_BIND_KEY, KKEY_LEFT_CONTROL }, // KB_MOD_FOOT_TACTICAL
     { KBM_BIND_KEY, KKEY_E }, // KB_MOD_FOOT_AIM
+    { KBM_BIND_KEY, KKEY_Q }, // KB_MOD_FOOT_BACKSTEP
     { KBM_BIND_MBTN, MBTN_LEFT }, // KB_MOD_FOOT_PUNCH
     { KBM_BIND_MBTN, MBTN_RIGHT }, // KB_MOD_FOOT_KICK
     { KBM_BIND_MBTN, MBTN_MIDDLE }, // KB_MOD_FOOT_WEAPON_NEXT
@@ -208,17 +209,18 @@ constexpr KbmBind k_modern_defaults[KB_MOD_COUNT] = {
 };
 
 constexpr KeybindActionInfo k_modern_info[KB_MOD_COUNT] = {
-    // On-Foot (18)
+    // On-Foot (19)
     { "foot_move_forward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
     { "foot_move_backward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
     { "foot_move_left", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
     { "foot_move_right", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
     { "foot_jump", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_a", nullptr, "ps_cross", nullptr },
-    { "foot_sprint", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_b", nullptr, "ps_circle", nullptr },
+    { "foot_sprint", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_press", nullptr, "ps_l3", nullptr },
     { "foot_stealth", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_y", nullptr, "ps_triangle", nullptr },
     { "foot_use", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_x", nullptr, "ps_square", nullptr },
     { "foot_tactical", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_lt", nullptr, "ps_l2", nullptr },
     { "foot_aim", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_lb", nullptr, "ps_l1", nullptr },
+    { "foot_backstep", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_b", nullptr, "ps_circle", nullptr },
     { "foot_punch", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rt", nullptr, "ps_r2", nullptr },
     { "foot_kick", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rb", nullptr, "ps_r1", nullptr },
     { "foot_weapon_next", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rs_press", nullptr, "ps_r3", nullptr },
@@ -281,7 +283,7 @@ constexpr KeybindActionInfo k_classic_info[KB_CLS_COUNT] = {
     { "cam_view_3", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
 };
 
-static_assert(KB_MOD_COUNT == 24, "Modern action catalog must have 24 actions (18 On-Foot + 6 In-Vehicle)");
+static_assert(KB_MOD_COUNT == 25, "Modern action catalog must have 25 actions (19 On-Foot + 6 In-Vehicle)");
 static_assert(KB_CLS_COUNT == 16, "Classic action catalog must have 16 actions (10 Core + 6 Camera)");
 
 // ---------------------------------------------------------------------------
@@ -844,7 +846,9 @@ const char* KEYBINDS_modern_label(ModernAction action)
     case KB_MOD_FOOT_TACTICAL:
         return LOC_own("Slow Walk / Roll");
     case KB_MOD_FOOT_AIM:
-        return LOC_own("Zoom / Back-step");
+        return LOC_own("Zoom / Aim");
+    case KB_MOD_FOOT_BACKSTEP:
+        return LOC_own("Back-step");
     case KB_MOD_FOOT_PUNCH:
         return LOC_own("Punch / Shoot");
     case KB_MOD_FOOT_KICK:
@@ -892,7 +896,7 @@ const char* KEYBINDS_modern_hint(ModernAction action)
     case KB_MOD_FOOT_JUMP:
         return LOC_own("Jump, grab ledges, or backflip while backing away.");
     case KB_MOD_FOOT_SPRINT:
-        return LOC_own("Hold while running to sprint.");
+        return LOC_own("Hold (KBM) or press L3 (gamepad) while running to sprint.");
     case KB_MOD_FOOT_STEALTH:
         return LOC_own("Hold from standstill to crouch and crawl.");
     case KB_MOD_FOOT_USE:
@@ -900,7 +904,9 @@ const char* KEYBINDS_modern_hint(ModernAction action)
     case KB_MOD_FOOT_TACTICAL:
         return LOC_own("Hold to walk quietly; tap while moving to roll (exits fighting stance).");
     case KB_MOD_FOOT_AIM:
-        return LOC_own("Hold still to zoom; hold + back to walk backwards.");
+        return LOC_own("Hold to zoom in and look or aim with mouse / right stick.");
+    case KB_MOD_FOOT_BACKSTEP:
+        return LOC_own("Hold to walk backwards (ledge drop, bench sit; + Jump for backflip).");
     case KB_MOD_FOOT_PUNCH:
         return LOC_own("Punch, grapple, fire weapon, or pull pin & throw grenade.");
     case KB_MOD_FOOT_KICK:
