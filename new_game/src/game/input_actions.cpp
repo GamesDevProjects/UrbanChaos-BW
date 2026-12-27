@@ -1677,23 +1677,35 @@ bool input_backwalk_held(void)
 // (called from get_hardware_input for whichever input device is active), read by
 // apply_button_input_first_person to decide whether to run the zoom/look pose.
 // The modifier (bound via ACT_FOOT_AIM_* — gamepad L1 / keyboard E) is a HOLD
-// with two mutually exclusive modes for the duration of one hold:
-//   ZOOM — entered only from a standstill with the stick/WASD untouched: the
-//          aim/look pose (camera pulls close, character pivots in place via mouse
-//          / right stick). The instant the stick/WASD is touched it latches to
-//          WALK for the rest of the hold; it never returns to zoom until the
-//          modifier is released and re-pressed.
-//   WALK — entered when the modifier is pressed while already moving, or when the
-//          stick is touched during zoom. Runs the BACK-WALK machine: a deflection
-//          into the rear semicircle walks the character backward (camera-relative,
-//          tank-turn); any other deflection is normal movement; re-centring
-//          re-arms. No zoom, no in-place crank.
+// with two modes for the duration of one hold:
+//   PENDING_ZOOM — modifier was pressed with neutral stick/WASD while the
+//          character is still decelerating (STATE_MOVEING); promotes cleanly to
+//          ZOOM as soon as the character comes to a stop, or latches to WALK if
+//          movement input is given before stopping.
+//   ZOOM — aim/look pose (camera pulls close, character pivots in place via
+//          mouse / right stick). Only an intentional backward input (rear cone)
+//          transitions ZOOM → WALK for the rest of the hold; lateral (A/D) or
+//          forward (W) touches are ignored while in ZOOM so accidental lateral
+//          taps cannot silently cancel mouse-aim.
+//   WALK — entered when the modifier is pressed while actively pushing movement
+//          input, or when backing out of ZOOM. Runs the BACK-WALK machine: a
+//          deflection into the rear semicircle walks the character backward
+//          (camera-relative, tank-turn); any other deflection is normal
+//          movement; re-centring re-arms without snapping back into ZOOM.
 enum {
     ZOOMWALK_OFF = 0,
+    ZOOMWALK_PENDING_ZOOM,
     ZOOMWALK_ZOOM,
     ZOOMWALK_WALK,
 };
 static int g_zoomwalk_mode = ZOOMWALK_OFF;
+
+// Rear-cone slope threshold for leaving ZOOM into WALK (back-walk): requires
+// dy_p > 0 && dy_p * ZOOM_EXIT_BACK_CONE_RATIO >= abs(dx_p) (~±63° around
+// straight back). Covers pure S and S+A/S+D diagonals while preventing pure
+// A/D (even under small camera-vs-character yaw mismatch during zoom ease)
+// and W from accidentally cancelling the zoom/mouse-aim pose.
+static constexpr SLONG ZOOM_EXIT_BACK_CONE_RATIO = 2;
 
 // Shared zoom / back-walk machine: ZOOM (standstill look pose) ↔ WALK (back-walk
 // machine). Called once per tick from get_hardware_input by whichever input
@@ -1732,34 +1744,47 @@ static void process_zoomwalk(bool engaged, SLONG dx_c, SLONG dy_c,
     }
 
     const bool stick_active = !stick_in_deadzone;
+    const bool moving = p_pc && (p_pc->State == STATE_MOVEING);
 
-    if (g_zoomwalk_mode == ZOOMWALK_OFF) {
-        // First held tick: decide the mode for this whole hold. Touching the
-        // stick or already being on the move means the player wants to walk,
-        // not to zoom; a clean standstill with a neutral stick enters zoom.
-        const bool moving = p_pc && (p_pc->State == STATE_MOVEING);
-        g_zoomwalk_mode = (stick_active || moving) ? ZOOMWALK_WALK : ZOOMWALK_ZOOM;
-    } else if (g_zoomwalk_mode == ZOOMWALK_ZOOM) {
-        // The moment the stick is touched in zoom, latch to walk for the rest of
-        // the hold (zoom never auto-resumes — needs a fresh press).
-        if (stick_active)
-            g_zoomwalk_mode = ZOOMWALK_WALK;
-    }
-    // WALK stays latched until the modifier is released (handled above). Outside
-    // WALK (zoom or just-pressed-standstill) there's no back-walk: re-arm and
-    // clear the regime.
-    if (g_zoomwalk_mode != ZOOMWALK_WALK) {
-        bw_state = BW_ARMED;
-        g_backwalk_regime = BACKWALK_REGIME_NONE;
-        return;
-    }
-
-    // Char-frame stick (camera-considered) for the rear-zone test.
+    // Char-frame stick (camera-considered) for both zoom-exit and back-walk tests.
     SLONG dx_p = dx_c, dy_p = dy_c;
     if (p_pc && p_pc->Draw.Tweened)
         stick_camera_to_char_frame(dx_c, dy_c, get_camera_angle(),
             p_pc->Draw.Tweened->Angle, &dx_p, &dy_p);
     const bool stick_in_back_cone = (dy_p > 0);
+    const bool stick_in_zoom_exit_cone = stick_active
+        && (dy_p > 0)
+        && ((int64_t)dy_p * ZOOM_EXIT_BACK_CONE_RATIO >= (int64_t)abs(dx_p));
+
+    if (g_zoomwalk_mode == ZOOMWALK_OFF) {
+        // First held tick: active movement input means WALK; neutral stick
+        // enters ZOOM immediately at standstill or PENDING_ZOOM while the
+        // character finishes decelerating so pressing E right after releasing
+        // WASD doesn't silently fail to activate zoom.
+        if (stick_active)
+            g_zoomwalk_mode = ZOOMWALK_WALK;
+        else if (moving)
+            g_zoomwalk_mode = ZOOMWALK_PENDING_ZOOM;
+        else
+            g_zoomwalk_mode = ZOOMWALK_ZOOM;
+    } else if (g_zoomwalk_mode == ZOOMWALK_PENDING_ZOOM) {
+        if (stick_active)
+            g_zoomwalk_mode = ZOOMWALK_WALK;
+        else if (!moving)
+            g_zoomwalk_mode = ZOOMWALK_ZOOM;
+    } else if (g_zoomwalk_mode == ZOOMWALK_ZOOM) {
+        // Only an intentional backward deflection leaves ZOOM for back-walk;
+        // lateral (A/D) and forward (W) touches stay rooted in ZOOM.
+        if (stick_in_zoom_exit_cone)
+            g_zoomwalk_mode = ZOOMWALK_WALK;
+    }
+    // WALK stays latched until the modifier is released (handled above). Outside
+    // WALK (ZOOM or PENDING_ZOOM) there's no back-walk: re-arm and clear regime.
+    if (g_zoomwalk_mode != ZOOMWALK_WALK) {
+        bw_state = BW_ARMED;
+        g_backwalk_regime = BACKWALK_REGIME_NONE;
+        return;
+    }
 
     if (stick_in_deadzone)
         bw_state = BW_ARMED;

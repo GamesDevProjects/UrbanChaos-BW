@@ -9174,50 +9174,90 @@ void fn_person_dangling(Thing* p_person)
         drop_on_heads(p_person);
 
         {
-            SLONG temp_angle;
+            // Retail PC ran at 30..40 Hz (TICK_RATIO ~170..128), while OpenChaos
+            // locks physics to 20 Hz (TICK_RATIO = 256). When backing off a roof
+            // edge (SUB_STATE_DROP_DOWN with Velocity < 0), 20 Hz Euler gravity
+            // lags behind horizontal motion and samples grab_ledge 1.5-2x less
+            // often, causing Darci to drift past grab radius (80) before her
+            // hands reach the ledge Y window (+/-40). Running 2 half-tick
+            // substeps whenever TICK_RATIO exceeds the retail 30 Hz step (~170)
+            // restores retail 30-40 Hz trajectory & grab reliability without
+            // altering grab_ledge thresholds.
+            constexpr SLONG BACK_DROP_SUBSTEP_MAX_TICK_RATIO = ((1 << TICK_SHIFT) * 2) / 3; // ~30 Hz retail step (170 vs 256 at 20 Hz)
+            constexpr SLONG BACK_DROP_SUBSTEP_COUNT = 2; // 20 Hz / 2 = 40 Hz effective substep
+            const SLONG orig_tick_ratio = TICK_RATIO;
+            const SLONG num_substeps = (p_person->SubState == SUB_STATE_DROP_DOWN
+                                           && p_person->Velocity < 0
+                                           && orig_tick_ratio > BACK_DROP_SUBSTEP_MAX_TICK_RATIO)
+                ? BACK_DROP_SUBSTEP_COUNT
+                : 1;
+            const SLONG first_substep_ratio = orig_tick_ratio / num_substeps;
 
-            // If you slip off a face your velocity is not necessarily in the direction you're facing.
-            // While slipping, AngleTo is the movement angle; drop-down continues with that.
-            if (p_person->Genus.Person->Flags & FLAG_PERSON_MOVE_ANGLETO) {
-                temp_angle = p_person->Draw.Tweened->Angle;
-                p_person->Draw.Tweened->Angle = p_person->Draw.Tweened->AngleTo;
-            }
-            if (over_nogo(p_person))
-                p_person->Velocity = 0;
+            struct TickRatioRestore {
+                SLONG saved;
+                ~TickRatioRestore() { TICK_RATIO = saved; }
+            } tick_ratio_guard { orig_tick_ratio };
 
-            if (p_person->DY < -4000) {
-                if (p_person->Velocity > 0) {
-                    hit = projectile_move_thing(p_person, 3);
-                } else {
-                    hit = projectile_move_thing(p_person, 2 | 8 | 1);
-                }
-            } else {
-                if (p_person->Velocity > 0) {
-                    hit = projectile_move_thing(p_person, 1);
-                } else {
-                    hit = projectile_move_thing(p_person, 1 | 8);
-                }
-            }
-
-            if (p_person->Genus.Person->Flags & FLAG_PERSON_MOVE_ANGLETO) {
-                p_person->Draw.Tweened->Angle = temp_angle;
-
-                if (hit) {
-                    p_person->Genus.Person->Flags &= ~FLAG_PERSON_MOVE_ANGLETO;
-                }
-            }
-        }
-
-        if (hit == 100) {
-            // projectile_move_thing killed the person.
-            return;
-        }
-
-        if (p_person->SubState == SUB_STATE_DROP_DOWN_OFF_FACE) {
-            // Don't grab faces when falling backwards off a face.
+            hit = 0;
             grab = UC_FALSE;
-        } else {
-            grab = grab_ledge(p_person);
+
+            for (SLONG step = 0; step < num_substeps; ++step) {
+                if (num_substeps > 1) {
+                    TICK_RATIO = (step + 1 < num_substeps)
+                        ? first_substep_ratio
+                        : (orig_tick_ratio - first_substep_ratio * (num_substeps - 1));
+                }
+
+                SLONG temp_angle = 0;
+
+                // If you slip off a face your velocity is not necessarily in the direction you're facing.
+                // While slipping, AngleTo is the movement angle; drop-down continues with that.
+                if (p_person->Genus.Person->Flags & FLAG_PERSON_MOVE_ANGLETO) {
+                    temp_angle = p_person->Draw.Tweened->Angle;
+                    p_person->Draw.Tweened->Angle = p_person->Draw.Tweened->AngleTo;
+                }
+                if (over_nogo(p_person))
+                    p_person->Velocity = 0;
+
+                if (p_person->DY < -4000) {
+                    if (p_person->Velocity > 0) {
+                        hit = projectile_move_thing(p_person, 3);
+                    } else {
+                        hit = projectile_move_thing(p_person, 2 | 8 | 1);
+                    }
+                } else {
+                    if (p_person->Velocity > 0) {
+                        hit = projectile_move_thing(p_person, 1);
+                    } else {
+                        hit = projectile_move_thing(p_person, 1 | 8);
+                    }
+                }
+
+                if (p_person->Genus.Person->Flags & FLAG_PERSON_MOVE_ANGLETO) {
+                    p_person->Draw.Tweened->Angle = temp_angle;
+
+                    if (hit) {
+                        p_person->Genus.Person->Flags &= ~FLAG_PERSON_MOVE_ANGLETO;
+                    }
+                }
+
+                if (hit == 100) {
+                    // projectile_move_thing killed the person.
+                    return;
+                }
+
+                if (p_person->SubState == SUB_STATE_DROP_DOWN_OFF_FACE) {
+                    // Don't grab faces when falling backwards off a face.
+                    grab = UC_FALSE;
+                } else if (hit != 2) {
+                    // Skip ledge grab if projectile_move_thing already landed on a fence (hit == 2).
+                    grab = grab_ledge(p_person);
+                }
+
+                if (grab || hit != 0) {
+                    break;
+                }
+            }
         }
 
         if (!grab && hit == 1) {
@@ -10049,8 +10089,40 @@ void fn_person_moveing(Thing* p_person)
     }
     case SUB_STATE_WALKING_BACKWARDS:
         change_velocity_to(p_person, -16);
-        person_normal_move(p_person);
-        person_normal_animate(p_person);
+        {
+            // Match retail 30-40 Hz step-off overshoot when walking backwards
+            // off a roof edge (pairs with the 2-substep drop-down in
+            // fn_person_dangling). Splitting movement into 2 half-tick steps
+            // keeps total ground speed identical while keeping the edge
+            // crossing + dx>>2 nudge at retail 40 Hz size.
+            constexpr SLONG BACK_WALK_SUBSTEP_MAX_TICK_RATIO = ((1 << TICK_SHIFT) * 2) / 3; // ~30 Hz retail step (170 vs 256 at 20 Hz)
+            constexpr SLONG BACK_WALK_SUBSTEP_COUNT = 2; // 20 Hz / 2 = 40 Hz effective substep
+            const SLONG orig_tick_ratio = TICK_RATIO;
+            const SLONG num_substeps = (orig_tick_ratio > BACK_WALK_SUBSTEP_MAX_TICK_RATIO)
+                ? BACK_WALK_SUBSTEP_COUNT
+                : 1;
+            const SLONG first_substep_ratio = orig_tick_ratio / num_substeps;
+
+            struct TickRatioRestore {
+                SLONG saved;
+                ~TickRatioRestore() { TICK_RATIO = saved; }
+            } tick_ratio_guard { orig_tick_ratio };
+
+            for (SLONG step = 0; step < num_substeps; ++step) {
+                if (num_substeps > 1) {
+                    TICK_RATIO = (step + 1 < num_substeps)
+                        ? first_substep_ratio
+                        : (orig_tick_ratio - first_substep_ratio * (num_substeps - 1));
+                }
+                person_normal_move(p_person);
+                if (p_person->State != STATE_MOVEING || p_person->SubState != SUB_STATE_WALKING_BACKWARDS) {
+                    break;
+                }
+            }
+        }
+        if (p_person->State == STATE_MOVEING && p_person->SubState == SUB_STATE_WALKING_BACKWARDS) {
+            person_normal_animate(p_person);
+        }
         break;
     case SUB_STATE_RUN_STOP:
         person_normal_move(p_person);

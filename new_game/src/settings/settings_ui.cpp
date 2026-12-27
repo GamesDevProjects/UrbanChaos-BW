@@ -148,6 +148,12 @@ constexpr SLONG FONT_SCALE_SHIFT = 8;
 constexpr SLONG FONT_SCALE_STEP = 4;
 constexpr SLONG FONT_QUAD_BOTTOM_PX = 15; // matches FONT2D_DrawLetter quad bottom (15 * scale >> 8)
 
+// Build version badge below the Settings footer legend (bottom-right inside BOX_X2).
+// Footer legend ends around Y = 455 (442 + ~13 px); Y = 462 leaves 7 px gap and 8 px bottom margin.
+constexpr SLONG SETTINGS_VERSION_Y = 462;
+constexpr SLONG SETTINGS_VERSION_RIGHT_X = static_cast<SLONG>(BOX_X2);
+constexpr SLONG SETTINGS_VERSION_SCALE = 176; // compact, clearly readable without competing with footer legend
+
 // Confirmation modal (Apply & Restart vs Discard & Back)
 constexpr float MODAL_X1 = 110.0f;
 constexpr float MODAL_X2 = 530.0f;
@@ -2911,6 +2917,11 @@ void render_settings_shared(float alpha_factor, bool in_pause)
     const std::string footer_fit = truncate_to_px_scaled(footer_text, FOOTER_MAX_W, footer_scale);
     draw_shadow_centred(footer_fit.c_str(), VIRTUAL_CENTRE_X,
         FOOTER_Y + scaled_text_y_adjust(footer_scale), COL_FOOTER, text_fade, footer_scale);
+
+    // Build version badge (bottom-right of Settings screen, both Main Menu and Pause Menu)
+    const std::string settings_ver_str = std::string("OpenChaos v") + OPENCHAOS_VERSION;
+    draw_shadow_right_scaled(settings_ver_str.c_str(), SETTINGS_VERSION_RIGHT_X,
+        SETTINGS_VERSION_Y, COL_FOOTER, text_fade, SETTINGS_VERSION_SCALE);
 
     // ---- Pass 3 (optional): Apply & Restart vs Discard & Back modal --------
     if (s_ui.modal_open && !in_pause) {
