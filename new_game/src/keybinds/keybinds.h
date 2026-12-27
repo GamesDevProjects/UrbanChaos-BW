@@ -51,7 +51,7 @@ inline KbmBind KBM_mbtn(int mbtn) { return { KBM_BIND_MBTN, mbtn }; }
 // ---------------------------------------------------------------------------
 
 enum ModernAction {
-    // On-Foot (19) — conflict context KEYBIND_CTX_MODERN_FOOT
+    // On-Foot (18) — conflict context KEYBIND_CTX_MODERN_FOOT
     KB_MOD_FOOT_MOVE_FORWARD = 0,
     KB_MOD_FOOT_MOVE_BACKWARD,
     KB_MOD_FOOT_MOVE_LEFT,
@@ -62,7 +62,6 @@ enum ModernAction {
     KB_MOD_FOOT_USE,
     KB_MOD_FOOT_TACTICAL,
     KB_MOD_FOOT_AIM,
-    KB_MOD_FOOT_BACKSTEP,
     KB_MOD_FOOT_PUNCH,
     KB_MOD_FOOT_KICK,
     KB_MOD_FOOT_WEAPON_NEXT,

@@ -1659,9 +1659,9 @@ static constexpr SLONG L2_LEAN_MIN_RAW = 8192; // clear lateral lean (raw camera
 static constexpr SLONG L2_TURN_ACCUM_THRESH = 32; // ≈ 5.6° net turn
 static constexpr SLONG L2_LATERAL_HOLD_TICKS = 15; // suppress the turn source this long after a lateral input
 
-// Back-step modifier held flag (gamepad Circle/B, keyboard Q). Set by
-// process_zoom_and_backstep() each tick. Read by other modules that need to
-// know the player is in the back-step modifier — the camera (fc.cpp: suppress
+// Back-walk active flag (Move Backward: KBM S / gamepad left stick rear cone).
+// Set by process_zoom_and_backwalk() each tick. Read by other modules that
+// need to know the player is walking backwards — the camera (fc.cpp: suppress
 // auto get-behind while retreating) and collision (collide.cpp: lenient
 // bump-into-bench sit while walking backward). Accessed via input_backwalk_held().
 static bool g_backwalk_held = false;
@@ -1673,31 +1673,28 @@ bool input_backwalk_held(void)
 }
 
 // Pure Zoom / Aim held flag (gamepad L1 / keyboard E, rebindable). Written once
-// per tick by process_zoom_and_backstep(), read by apply_button_input_first_person
-// and the gamepad camera snap. Completely separate from Back-step.
+// per tick by process_zoom_and_backwalk(), read by apply_button_input_first_person
+// and the gamepad camera snap. Completely separate from Move Backward.
 static bool g_zoom_active = false;
 
-// Packed 7-bit axis constants for synthesizing the backward movement vector
-// when Back-step is held without holding S / pulling the stick back
-// (0..127 with 64 = centre, matching input_virtual_axis()).
-static constexpr SLONG BACKSTEP_AXIS_CENTRE_PACKED = 64; // AXIS_CENTRE >> 9
-static constexpr SLONG BACKSTEP_AXIS_FULL_DY_PACKED = 63; // full straight-back (+126)
-static constexpr SLONG BACKSTEP_AXIS_DIAG_PACKED = 45; // 64 / sqrt(2) ≈ 45 (±45° steering)
+// Camera-relative rear-cone slope threshold for Move Backward back-walk:
+// requires dy_c > 0 && dy_c * BACKWALK_REAR_CONE_RATIO >= abs(dx_c) (~±63°
+// around straight back in camera frame). Covers S and S+A/S+D diagonals on KBM
+// and rear stick pulls on gamepad while leaving A/D/W as normal running.
+static constexpr SLONG BACKWALK_REAR_CONE_RATIO = 2;
 
 // Gamepad L3 click-to-sprint latch. Clicking L3 while pushing the left stick
 // toggles sprint on until the stick returns to deadzone, stamina depletes, or
 // the player stops running; holding L3 also sprints directly.
 static bool g_pad_sprint_latched = false;
 
-// Separated Zoom / Aim (L1 / E) and Back-step (Circle / Q) state machine.
+// Zoom / Aim (L1 / E) and Move Backward (S / rear stick cone) state machine.
 // Called once per tick from get_hardware_input by whichever input device is
 // active. Updates g_zoom_active, g_backwalk_held, g_backwalk_regime, and
 // m_bForceWalk. Camera-frame stick offset: dx_c = right+, dy_c = back+.
-static void process_zoom_and_backstep(bool zoom_held, bool backstep_held,
+static void process_zoom_and_backwalk(bool zoom_held,
     SLONG dx_c, SLONG dy_c, bool stick_in_deadzone, Thing* p_pc)
 {
-    (void)dx_c;
-
     const bool driving = p_pc && p_pc->Genus.Person
         && (p_pc->Genus.Person->Flags & FLAG_PERSON_DRIVING);
 
@@ -1708,7 +1705,7 @@ static void process_zoom_and_backstep(bool zoom_held, bool backstep_held,
         return;
     }
 
-    // Zoom takes priority when both buttons are held simultaneously.
+    // Zoom takes priority over movement / back-walk.
     if (zoom_held) {
         g_zoom_active = true;
         g_backwalk_held = false;
@@ -1717,24 +1714,35 @@ static void process_zoom_and_backstep(bool zoom_held, bool backstep_held,
     }
 
     g_zoom_active = false;
-    g_backwalk_held = backstep_held;
 
-    if (!backstep_held) {
+    // Never hijack crouch/crawl (C + S) into standing walk-backwards.
+    if (p_pc && is_person_crouching(p_pc)) {
+        g_backwalk_held = false;
         g_backwalk_regime = BACKWALK_REGIME_NONE;
         return;
     }
 
-    // Single-button Back-step: holding Q / Circle walks backwards toward the
-    // camera immediately without requiring S / stick-down (A/D or stick X
-    // steers diagonally; S also works identically). Explicit forward input
-    // (W / stick up past the configured gameplay deadzone) takes priority and
-    // exits back-step cleanly.
-    const SLONG forward_cancel_deadzone = input_gameplay_deadzone_raw();
-    const bool pushing_forward = !stick_in_deadzone && (dy_c < -forward_cancel_deadzone);
-    if (!pushing_forward) {
+    const bool in_rear_cone = !stick_in_deadzone
+        && (dy_c > 0)
+        && ((int64_t)dy_c * BACKWALK_REAR_CONE_RATIO >= (int64_t)abs(dx_c));
+
+    // While sitting on a bench, only keep g_backwalk_held latched while the
+    // player is STILL continuously holding S / rear stick from the sit-down
+    // approach (blocks immediate accidental unsit). Once released, a fresh
+    // rear-cone press does not re-latch g_backwalk_held so the player can
+    // stand up toward the camera if the camera is facing Darci.
+    if (p_pc && p_pc->Genus.Person && p_pc->Genus.Person->Action == ACTION_SIT_BENCH) {
+        g_backwalk_held = g_backwalk_held && in_rear_cone;
+        g_backwalk_regime = BACKWALK_REGIME_NONE;
+        return;
+    }
+
+    if (in_rear_cone) {
+        g_backwalk_held = true;
         g_backwalk_regime = BACKWALK_REGIME_ACTIVE;
         m_bForceWalk = UC_TRUE;
     } else {
+        g_backwalk_held = false;
         g_backwalk_regime = BACKWALK_REGIME_NONE;
     }
 }
@@ -1805,8 +1813,9 @@ static bool compute_l2_roll_dir(Thing* p_person, SLONG sx, SLONG sy,
 //
 // Outputs (file-scope): g_l2_roll_request/_target_angle/_flip_dir (the roll,
 // fired by the dispatch in apply_button_input / _fight), m_bForceWalk (the slow
-// walk, applied in the normal movement path) and the tap window. Back-step is
-// NOT here — it lives on the dedicated Back-step modifier (process_zoom_and_backstep).
+// walk, applied in the normal movement path) and the tap window. Back-walk is
+// NOT here — Move Backward (S / rear stick) drives it directly in
+// process_zoom_and_backwalk().
 static void process_l2_tactical(bool engaged, SLONG dx_c, SLONG dy_c,
     bool stick_in_deadzone, Thing* p_pc)
 {
@@ -1972,6 +1981,7 @@ SLONG player_turn_left_right_analogue(Thing* p_thing, SLONG input)
                 || p_thing->State == STATE_GUN
                 || p_thing->State == STATE_HIT_RECOIL)
             && p_thing->SubState != SUB_STATE_WALKING_BACKWARDS
+            && !is_person_crouching(p_thing)
             && p_thing->Genus.Person->Action != ACTION_SIT_BENCH) {
             // Don't yank the character out of the sit-down animation:
             // set_person_sit_down sets Action=ACTION_SIT_BENCH and
@@ -4380,10 +4390,9 @@ ULONG get_hardware_input(UWORD type)
 
                     process_l2_tactical(l2_engaged, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                    // Separated Zoom / Aim (L1) and Back-step (Circle/B).
-                    process_zoom_and_backstep(
+                    // Zoom / Aim (L1) and Move Backward back-walk (rear stick cone).
+                    process_zoom_and_backwalk(
                         input_btn_held(ACT_FOOT_AIM_GBTN),
-                        input_btn_held(ACT_FOOT_BACKSTEP_GBTN),
                         dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
                     // Gamepad L3 sprint: click while pushing stick to toggle sprint
@@ -4559,9 +4568,8 @@ ULONG get_hardware_input(UWORD type)
                 }
 
                 // Circle / B — widget-UI CANCEL (back-out of in-game dialogs like
-                // the form_leave_map "Leave area?" prompt). On foot, Circle / B
-                // is also the dedicated Back-step modifier (handled above); no
-                // widget dialog open → INPUT_MASK_CANCEL is ignored.
+                // the form_leave_map "Leave area?" prompt). When no widget dialog
+                // is open, INPUT_MASK_CANCEL is ignored.
                 if (input_btn_held(ACT_FOOT_CANCEL_GBTN)) {
                     input |= INPUT_MASK_CANCEL;
                     g_dwLastInputChangeTime = dwCurrentTime;
@@ -4825,11 +4833,10 @@ ULONG get_hardware_input(UWORD type)
                 const bool stick_in_deadzone = (kb_vx == 0 && kb_vy == 0);
                 process_l2_tactical(ctrl_engaged, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                // Separated Zoom / Aim (default E) and Back-step (default Q) on KBM.
-                // Gated by input_gameplay_enabled() so F1-debug suppresses them.
+                // Zoom / Aim (default E) and Move Backward back-walk (S / S+A / S+D).
+                // Gated by input_gameplay_enabled() so F1-debug suppresses Zoom.
                 const bool zoom_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_AIM);
-                const bool backstep_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_BACKSTEP);
-                process_zoom_and_backstep(zoom_held, backstep_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
+                process_zoom_and_backwalk(zoom_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
                 g_pad_sprint_latched = false;
                 input_btn_consume(ACT_FOOT_SPRINT_GBTN);
             }
@@ -4858,38 +4865,6 @@ ULONG get_hardware_input(UWORD type)
             if (KEYBINDS_modern_held(KB_MOD_FOOT_STEALTH))
                 input |= INPUT_MASK_STEALTH;
         }
-    }
-
-    // Single-button Back-step synthesis (KBM Q / Gamepad Circle): when active
-    // without explicit S / rear-stick deflection, synthesize a camera-relative
-    // backward analog vector while preserving any lateral A/D or stick-X
-    // steering so holding Back-step alone backs up cleanly (and + Jump triggers
-    // a backflip).
-    if (g_backwalk_regime == BACKWALK_REGIME_ACTIVE) {
-        const SLONG cur_dx = analogue
-            ? ((SLONG)((input >> 18) & 0x7F) - BACKSTEP_AXIS_CENTRE_PACKED)
-            : 0;
-        const SLONG cur_dy = analogue
-            ? ((SLONG)((input >> 25) & 0x7F) - BACKSTEP_AXIS_CENTRE_PACKED)
-            : 0;
-
-        if (!analogue || cur_dy < BACKSTEP_AXIS_DIAG_PACKED) {
-            SLONG synth_dx = cur_dx;
-            SLONG synth_dy = BACKSTEP_AXIS_FULL_DY_PACKED;
-            if (abs(synth_dx) > BACKSTEP_AXIS_DIAG_PACKED) {
-                synth_dx = (synth_dx > 0) ? BACKSTEP_AXIS_DIAG_PACKED : -BACKSTEP_AXIS_DIAG_PACKED;
-                synth_dy = BACKSTEP_AXIS_DIAG_PACKED;
-            }
-            const SLONG packed_x = BACKSTEP_AXIS_CENTRE_PACKED + synth_dx;
-            const SLONG packed_y = BACKSTEP_AXIS_CENTRE_PACKED + synth_dy;
-            input &= 0x0003FFFF;
-            input |= (ULONG)packed_x << 18;
-            input |= (ULONG)packed_y << 25;
-            analogue = 1;
-        }
-        input &= ~(INPUT_MASK_FORWARDS | INPUT_MASK_MOVE);
-        input |= INPUT_MASK_BACKWARDS;
-        g_dwLastInputChangeTime = dwCurrentTime;
     }
 
     // While Zoom / Aim is held on foot during STATE_MOVEING (either KBM or
@@ -4974,8 +4949,8 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
 
         // Zoom-mode look is driven by the RIGHT stick (gamepad) and the mouse
         // (KBM) only. The LEFT stick / WASD does NOT look or cancel zoom here:
-        // Zoom / Aim is a dedicated rooted pose (process_zoom_and_backstep),
-        // independent of Back-step. (The INPUT_MASK_MOVE clear further down
+        // Zoom / Aim is a dedicated rooted pose (process_zoom_and_backwalk),
+        // independent of movement. (The INPUT_MASK_MOVE clear further down
         // keeps the pose rooted while zoom is held.)
         //
         // Vertical inverted to match the non-aim camera convention: in non-

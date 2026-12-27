@@ -8,22 +8,22 @@ Per the fork's cohesive remaster policy, these features ship directly on `gamesd
 
 ## Overview
 
-- **Modern KBM Rebinding (25 actions):** 19 On-Foot actions + 6 decoupled In-Vehicle actions. Keyboard keys and mouse buttons are interchangeable, including **Mouse 4 / Mouse 5** (`MBTN_X1` / `MBTN_X2`, `INPUT_MBTN_COUNT = 5`) and the **ISO `<>|`** key (`KKEY_NONUSBACKSLASH = 0x56`).
+- **Modern KBM Rebinding (24 actions):** 18 On-Foot actions + 6 decoupled In-Vehicle actions. Keyboard keys and mouse buttons are interchangeable, including **Mouse 4 / Mouse 5** (`MBTN_X1` / `MBTN_X2`, `INPUT_MBTN_COUNT = 5`) and the **ISO `<>|`** key (`KKEY_NONUSBACKSLASH = 0x56`).
 - **Classic 1999 Controls (16 rebindable keys):** Runtime `Control Scheme: Modern / Classic` toggle in `Settings → Controls`. Restores the retail 1999 PC keyboard-only tank controls, auto-follow camera, unified `Action` button, first-person arrow look, body-cone melee targeting, `Enter` inventory cycle, digital vehicle steering, and combined brake-to-reverse pedal, plus 3 rebindable camera presets (`F5`/`F6`/`F7`).
 - **Seamless Gamepad Hot-Switch:** Gamepads (Xbox / DualSense) always run OpenChaos's modern analog controls regardless of the selected KBM `Control Scheme`. Touching any gamepad input hot-switches immediately without changing Settings.
 - **Pause Menu `Help` Removed:** Replaced cleanly by `Settings → Controls → Key Bindings` (with per-action footer hints and read-only Xbox/PlayStation icons). The Pause Menu drops from a maximum of 8 items to 7. Two non-tutorial mechanics previously mentioned only in Help — **Bench Sit** (`"Let the World Wait"`) and **Flying Kick** (`"Airborne Assault"`) — are now spotlighted as gameplay achievements (raising the catalog from 39 to 41).
 - **Settings → Game → About:** Shared Main Menu / Pause Menu screen showing `OpenChaos v<version>`, a short project intro, clickable project links (**GitHub**, **Boosty**, **YouTube**), and upstream/original source attribution links opened in the system browser via `SDL_OpenURL()`.
 
-## Modern KBM controls (25 rebindable actions)
+## Modern KBM controls (24 rebindable actions)
 
 Modern gameplay actions accept any non-reserved keyboard key (`KKEY_*`) or mouse button (`MBTN_LEFT`, `MBTN_MIDDLE`, `MBTN_RIGHT`, `MBTN_X1` / `Mouse 4`, `MBTN_X2` / `Mouse 5`). Vehicle controls live in their own conflict context (`KEYBIND_CTX_MODERN_CAR`), completely independent from On-Foot (`KEYBIND_CTX_MODERN_FOOT`) — including **decoupled vehicle steering** (`Steer Left` / `Steer Right`) so players can keep `W`/`S`/`A`/`D` shared across both or bind separate driving keys without conflict.
 
-### On-Foot (`KEYBIND_CTX_MODERN_FOOT`, 19 actions)
+### On-Foot (`KEYBIND_CTX_MODERN_FOOT`, 18 actions)
 
 | Action | Default KBM | Config key (`keybinds_modern`) | Gamepad (Xbox / PS) | Role |
 |---|---|---|---|---|
 | Move Forward | `W` | `foot_move_forward` | `LS` (vertical) | Run forward (camera-relative) |
-| Move Backward | `S` | `foot_move_backward` | `LS` (vertical) | Run backward (camera-relative) |
+| Move Backward | `S` | `foot_move_backward` | `LS` (vertical) | Walk backwards facing forward (ledge drop, bench sit; + Jump for backflip) |
 | Move Left | `A` | `foot_move_left` | `LS` (horizontal) | Run left (camera-relative) |
 | Move Right | `D` | `foot_move_right` | `LS` (horizontal) | Run right (camera-relative) |
 | Jump | `Space` | `foot_jump` | `A` / `Cross` | Jump, grab ledges, or backflip while backing away |
@@ -32,7 +32,6 @@ Modern gameplay actions accept any non-reserved keyboard key (`KKEY_*`) or mouse
 | Use / Interact | `F` | `foot_use` | `X` / `Square` | Enter/exit car, pick up, arrest, search (hold), wall hug, switch fight target |
 | Slow Walk / Roll | `L-Ctrl` | `foot_tactical` | `LT` / `L2` | Hold to walk quietly; tap while moving to roll |
 | Zoom / Aim | `E` | `foot_aim` | `LB` / `L1` | Hold to zoom in and look or aim with mouse / right stick |
-| Back-step | `Q` | `foot_backstep` | `B` / `Circle` | Hold to walk backwards (ledge drop, bench sit; + Jump for backflip) |
 | Punch / Shoot | `LMB` | `foot_punch` | `RT` / `R2` | Punch, grapple, fire weapon, or pull pin & throw grenade |
 | Kick | `RMB` | `foot_kick` | `RB` / `R1` | Kick, sliding kick while running, flying kick in mid-air, or stomp |
 | Next Weapon | `MMB` | `foot_weapon_next` | `RS` / `R3` | Switch to next carried weapon (Mouse Wheel also scrolls weapons) |
