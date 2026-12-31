@@ -4,13 +4,24 @@ OpenChaos v{{VERSION}} (Basov Works Fork)
 Unofficial modernization of Urban Chaos (1999, Mucky Foot Productions).
 
 Basov Works fork & community:
-- GitHub:  https://github.com/GamesDevProjects/OpenChaos
+- GitHub:   https://github.com/GamesDevProjects/OpenChaos
+- Launcher: https://github.com/GamesDevProjects/bw-launcher (open-source BWLauncher)
 - Editor (casual): https://github.com/GamesDevProjects/OpenChaos-BlockEditor
 - Darcis Shield (full editor suite): https://github.com/SirSwish/Darcis-Shield
-- YouTube: https://www.youtube.com/@basovav
-- Boosty:  https://boosty.to/gamesdev
+- YouTube:  https://www.youtube.com/@basovav
+- Boosty:   https://boosty.to/gamesdev
 
 Key features:
+- Open-source BWLauncher (fallen.exe, MIT): lightweight hub launcher with
+  SHA-256-verified GitHub Releases auto-updates (atomic apply with rollback,
+  preserves config.ini), clean-room Setup Wizard (auto-detects Steam, GOG,
+  retail 1999 CDs via DATA1.CAB + data1.hdr, or a selected clean English
+  folder while skipping legacy .exe/.dll/disc protection files), Custom
+  Localization Mixer (Settings > Localization: independent Text and Voice
+  selection plus Import Voice-Over wizard for audio from another disc or
+  folder), and Additional Materials links (Interactive Mission Maps,
+  OpenChaos Block Editor, Darcis Shield, and Russian Localization on Russian
+  Windows). For direct launch with no launcher, run OpenChaos.exe directly.
 - Unified in-game Settings menu (accessible from both Main Menu > Options and
   Pause Menu > Settings) with 5 tabs (Video, Graphics, Controls, Audio, Game):
   live Field of View (0.75x-1.40x), optional Ultrawide aspect unlock (removes
@@ -39,7 +50,7 @@ Key features:
   melee targeting, Enter inventory cycle, digital car steering, and combined
   brake-to-reverse pedal, with seamless gamepad hot-switching
 - Native in-game Achievements system (41 curated gameplay and campaign secret
-  achievements — including Bench Sit and Flying Kick — with custom Field
+  achievements, including Bench Sit and Flying Kick, with custom Field
   Manual / PS Magazine icons, unlock chime, bottom-right unlock toast, Main
   Menu and Pause Menu browser with Current Mission filter, quicksave support,
   and cheat protection)
@@ -52,8 +63,8 @@ Key features:
   quicksaves
 - In-mission quick save and load (pause menu, separate slots per level/pack)
 - Localization mod support (unpack mods into localizations/, select under
-  Options > Game > Language and confirm Apply & Restart; no translation is
-  included)
+  Options > Game > Language in-game or mix Text and Voice independently in
+  fallen.exe > Settings > Localization; no translation is included)
 - Restored broken/cut-off campaign cutscenes and dialogue chains (police1
   witness argument and Deeks opener, police2 rooftop ending and park lines,
   police4 basketball argument and fight, factory1 intro and fleeing cop,
@@ -75,21 +86,33 @@ Fixes & minor improvements:
 How to run
 ----------
 
-1. Get a legal copy of Urban Chaos in any form (Steam, GOG, or a disc / disc
-   image). Any localization/language version works.
-2. Copy the contents of this archive into the Urban Chaos game folder,
-   replacing fallen.exe (back up the original fallen.exe first if you want
-   to keep the 1999 executable)
-   Default location (Steam): C:\Program Files (x86)\Steam\steamapps\common\Urban Chaos\
-3. Launch the game as usual via Steam, GOG, or your existing shortcut
-   (fallen.exe), or run OpenChaos.exe directly
+1. Get a legal, unmodified original English copy of Urban Chaos (Steam, GOG,
+   or a retail English disc / disc image). Game assets are not included in
+   this archive. An unmodified original English base is required so all
+   modernized menus, achievements, and non-destructive localization mods
+   render properly.
+2. This archive uses a flat root layout (no top-level wrapper folder, so both
+   manual extraction and in-launcher auto-updates work directly). Extract ALL
+   contents (fallen.exe, OpenChaos.exe, OpenChaos-readme.txt, bw_launcher/,
+   mission/, localizations/) into either:
+   - Your existing clean English Urban Chaos game folder, replacing fallen.exe
+     (back up the original fallen.exe first if you want to keep the 1999
+     executable). Default Steam location:
+     C:\Program Files (x86)\Steam\steamapps\common\Urban Chaos\
+   - OR any empty folder of your choice, then run fallen.exe: the Setup Wizard
+     will copy or extract clean English assets from Steam, GOG, or an original
+     retail CD.
+3. Launch the game via Steam, GOG, or fallen.exe to open BWLauncher (auto-
+   updates, Setup Wizard, Custom Localization Text+Voice mixer, Additional
+   Materials), or run OpenChaos.exe directly to launch the game with no
+   launcher.
 
-The game uses original Urban Chaos assets - they are not included in this archive.
-
-Note: a modified game folder is fine. Mods that change game data work as
-usual; mods that replace or patch the original .exe or .dll are simply not
-used by OpenChaos. It's best to remove any leftover mod .dll files from the
-folder, but most likely there won't be any problems even if you leave them.
+Note: asset mods for the original game generally work; mods that patch the
+original .exe or inject .dll files are not used by OpenChaos (removing
+leftover mod .dll files from the game folder is recommended). Translations
+and alternate voice-overs should be added on top of the clean English base
+as localization mods (or imported as voice-only mods via fallen.exe >
+Settings > Localization > Import Voice-Over).
 
 Controls
 --------
@@ -118,6 +141,7 @@ Licenses
 --------
 
 OpenChaos is licensed under MIT: https://github.com/GamesDevProjects/OpenChaos/blob/gamesdev/build/LICENSE
+BWLauncher (bundled as fallen.exe) is licensed under MIT: https://github.com/GamesDevProjects/bw-launcher
 Third-party library licenses: https://github.com/GamesDevProjects/OpenChaos/blob/gamesdev/build/THIRD_PARTY_LICENSES.md
 
 Based on (historical sources)
