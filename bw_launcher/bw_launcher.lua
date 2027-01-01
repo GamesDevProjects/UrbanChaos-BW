@@ -1,8 +1,10 @@
--- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher manifest
+-- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.9.0 manifest
 -- Hub manifest, Additional Materials, clean-English base validator, Screen 0 Setup Wizard,
--- Custom Localization Mixer, and Voice-Only Audio Import wizard.
+-- Localizations Content Manager (native split text/voice + Voice-Only Import wizard),
+-- and Achievements showcase screen.
 
 local exe_dir = bw.env.exe_dir()
+local script_dir = bw.env.script_dir()
 
 local STEAM_APP_ID = 243060
 local GOG_PRODUCT_ID = "1207659106"
@@ -22,6 +24,13 @@ local MAX_MOD_NAME_BYTES = 64
 local MAX_VOICE_SLUG_LEN = 48
 local MAX_VOICE_DISPLAY_NAME_LEN = 30
 local MAX_OPTICAL_VOICE_DRIVES = 3
+
+local ACHIEVEMENTS_CATALOG_FILE = "achievements_catalog.json"
+local ACHIEVEMENTS_STATE_FILE = "achievements.json"
+local ACHIEVEMENTS_ATLAS_FILE = "achievements_atlas.png"
+local ACHIEVEMENTS_ATLAS_COLS = 16
+local ACHIEVEMENTS_ATLAS_CELL_PX = 64
+local ACHIEVEMENTS_ATLAS_LOCKED_ROW_OFFSET = 3
 
 local URL_GITHUB_REPO = "https://github.com/GamesDevProjects/OpenChaos"
 local URL_YOUTUBE = "https://www.youtube.com/@basovav"
@@ -843,6 +852,30 @@ local function install_from_iscab_disc(disc_root, hdr_path)
     return false
   end
 
+  local absent_dirs = {}
+  for i = 1, #REQUIRED_DIRS do
+    local name = REQUIRED_DIRS[i]
+    if not find_child_ci(exe_dir, name, true) then
+      absent_dirs[#absent_dirs + 1] = name
+    end
+  end
+  local config_ini_was_absent = (find_child_ci(exe_dir, "config.ini", false) == nil)
+
+  local function rollback_new_extract()
+    for i = 1, #absent_dirs do
+      local created_dir = find_child_ci(exe_dir, absent_dirs[i], true)
+      if created_dir then
+        bw.fs.remove_dir(created_dir)
+      end
+    end
+    if config_ini_was_absent then
+      local created_cfg = find_child_ci(exe_dir, "config.ini", false)
+      if created_cfg then
+        bw.fs.remove_file(created_cfg)
+      end
+    end
+  end
+
   local opts = {
     include = ISCAB_BASE_INCLUDES,
     on_progress = make_progress_callback("Extracting", "Распаковка"),
@@ -853,6 +886,7 @@ local function install_from_iscab_disc(disc_root, hdr_path)
 
   local cab_stats, cab_err = bw.unpack.iscab(hdr_path, exe_dir, opts)
   if not cab_stats then
+    rollback_new_extract()
     show_install_error_step(
       "Disc Extraction Failed",
       "Ошибка распаковки диска",
@@ -863,6 +897,7 @@ local function install_from_iscab_disc(disc_root, hdr_path)
 
   local extra_stats, extra_err = copy_missing_companion_dirs(disc_root)
   if not extra_stats then
+    rollback_new_extract()
     show_install_error_step(
       "Companion Media Copy Failed",
       "Ошибка копирования файлов диска",
@@ -877,10 +912,12 @@ local function install_from_iscab_disc(disc_root, hdr_path)
   })
   local verify_res = validate_clean_english(exe_dir)
   if verify_res.status == "modified_text" then
+    rollback_new_extract()
     show_modified_text_step(true)
     return false
   end
   if verify_res.status ~= "valid" then
+    rollback_new_extract()
     show_incomplete_step(verify_res, true)
     return false
   end
@@ -1175,7 +1212,7 @@ local function run_setup_wizard()
 end
 
 -- ============================================================================
--- Custom Localization Mixer & OpenChaos.config.json Sync
+-- Native Split Localization Discovery & OpenChaos.config.json Sync
 -- ============================================================================
 
 local function is_valid_single_component_name(name)
@@ -1192,6 +1229,23 @@ local function is_valid_single_component_name(name)
     end
   end
   return true
+end
+
+local function trim_whitespace(s)
+  if type(s) ~= "string" then
+    return ""
+  end
+  local out = string.gsub(s, "^[%s]+", "")
+  out = string.gsub(out, "[%s]+$", "")
+  return out
+end
+
+local function normalize_config_mod_id(raw)
+  local trimmed = trim_whitespace(raw)
+  if string.lower(trimmed) == BW_CUSTOM_MOD_ID then
+    return ""
+  end
+  return trimmed
 end
 
 local function to_ascii_label(raw, fallback)
@@ -1219,10 +1273,6 @@ local function get_openchaos_config_path()
     return nil
   end
   return bw.fs.join(ad, OPENCHAOS_CONFIG_FILENAME)
-end
-
-local function get_bw_custom_dir()
-  return bw.fs.join(exe_dir, LOCALIZATIONS_DIR_NAME, BW_CUSTOM_MOD_ID)
 end
 
 local function table_has_active_translations(table_path)
@@ -1260,19 +1310,6 @@ local function table_has_active_translations(table_path)
     end
   end
   return false
-end
-
-local function parse_font_spec(tbl)
-  if type(tbl) ~= "table" then
-    return nil
-  end
-  if is_valid_single_component_name(tbl.image) and is_valid_single_component_name(tbl.map) then
-    return {
-      image = tbl.image,
-      map = tbl.map,
-    }
-  end
-  return nil
 end
 
 local function scan_localizations_root(root_dir, is_user_root, seen_ids, out_mods)
@@ -1314,8 +1351,6 @@ local function scan_localizations_root(root_dir, is_user_root, seen_ids, out_mod
                 table = j.table,
                 table_path = table_path,
                 codepage = j.codepage,
-                font2d = parse_font_spec(j.font2d),
-                menufont = parse_font_spec(j.menufont),
                 voice = (j.voice == true),
                 voice_dir = voice_dir,
                 has_text = has_text,
@@ -1364,212 +1399,29 @@ local function find_mod_ci(mods, mod_id)
   return nil
 end
 
-local function build_selector_options(mods, predicate)
-  local options = {
-    {
-      value = ORIGINAL_VALUE,
-      label = { en = "Original (English)", ru = "Оригинал (Английский)" },
-    },
-  }
-
-  local matching = {}
-  local name_counts = {}
-  for i = 1, #mods do
-    local m = mods[i]
-    if predicate(m) then
-      matching[#matching + 1] = m
-      local key = string.lower(m.display_name)
-      name_counts[key] = (name_counts[key] or 0) + 1
-    end
-  end
-
-  for i = 1, #matching do
-    local m = matching[i]
-    local label = m.display_name
-    if (name_counts[string.lower(m.display_name)] or 0) > 1 then
-      label = string.format("%s (%s)", m.display_name, m.id)
-    end
-    options[#options + 1] = {
-      value = m.id,
-      label = label,
-    }
-  end
-  return options
-end
-
-local function build_text_options()
-  local mods = scan_localizations()
-  return build_selector_options(mods, function(m)
-    return m.has_text
-  end)
-end
-
-local function build_voice_options()
-  local mods = scan_localizations()
-  return build_selector_options(mods, function(m)
-    return m.has_voice
-  end)
-end
-
-local function cleanup_bw_custom()
-  local custom_dir = get_bw_custom_dir()
-  local voice_link = bw.fs.join(custom_dir, VOICE_DIR_NAME)
-  -- Always unlink voice junction first so source mod voice files can never be touched.
-  bw.fs.remove_junction(voice_link)
-  local ok, err = bw.fs.remove_dir(custom_dir)
-  if not ok then
-    return false, tostring(err)
-  end
-  return true, nil
-end
-
-local function copy_optional_font_files(src_dir, dst_dir, font_spec)
-  if type(font_spec) ~= "table" then
-    return nil, nil
-  end
-  local src_img = bw.fs.join(src_dir, font_spec.image)
-  local src_map = bw.fs.join(src_dir, font_spec.map)
-  if not bw.fs.is_file(src_img) or not bw.fs.is_file(src_map) then
-    return nil, nil
-  end
-  local ok_img, err_img = bw.fs.copy_file(src_img, bw.fs.join(dst_dir, font_spec.image))
-  if not ok_img then
-    return nil, string.format("Failed copying font image %s: %s", font_spec.image, tostring(err_img))
-  end
-  local ok_map, err_map = bw.fs.copy_file(src_map, bw.fs.join(dst_dir, font_spec.map))
-  if not ok_map then
-    return nil, string.format("Failed copying font map %s: %s", font_spec.map, tostring(err_map))
-  end
-  return {
-    image = font_spec.image,
-    map = font_spec.map,
-  }, nil
-end
-
-local function build_bw_custom(text_id, voice_id, mods)
-  local text_mod = nil
-  if text_id ~= ORIGINAL_VALUE then
-    text_mod = find_mod_ci(mods, text_id)
-    if not text_mod or not text_mod.has_text then
-      return false, "Selected text localization mod is unavailable: " .. tostring(text_id)
-    end
-  end
-
-  local voice_mod = nil
-  if voice_id ~= ORIGINAL_VALUE then
-    voice_mod = find_mod_ci(mods, voice_id)
-    if not voice_mod or not voice_mod.has_voice then
-      return false, "Selected voice localization mod is unavailable: " .. tostring(voice_id)
-    end
-  end
-
-  local clean_ok, clean_err = cleanup_bw_custom()
-  if not clean_ok then
-    return false, "Failed cleaning previous bw_custom folder: " .. tostring(clean_err)
-  end
-
-  local custom_dir = get_bw_custom_dir()
-  local mk_ok, mk_err = bw.fs.mkdir_all(custom_dir)
-  if not mk_ok then
-    return false, "Failed creating bw_custom folder: " .. tostring(mk_err)
-  end
-
-  local manifest_obj = {
-    bw_text_source = text_mod and text_mod.id or ORIGINAL_VALUE,
-    bw_voice_source = voice_mod and voice_mod.id or ORIGINAL_VALUE,
-  }
-
-  if not text_mod then
-    local table_dst = bw.fs.join(custom_dir, DEFAULT_TABLE_FILE)
-    local wr_ok, wr_err = bw.fs.write_text(table_dst, "# Custom localization (English text)\n")
-    if not wr_ok then
-      cleanup_bw_custom()
-      return false, "Failed writing bw_custom strings.tsv: " .. tostring(wr_err)
-    end
-    local voice_ascii = voice_mod and to_ascii_label(voice_mod.display_name, voice_mod.id) or "Original"
-    manifest_obj.display_name = "Custom (" .. voice_ascii .. ")"
-    manifest_obj.table = DEFAULT_TABLE_FILE
-    manifest_obj.codepage = DEFAULT_CODEPAGE
-  else
-    local copy_ok, copy_err = bw.fs.copy_file(text_mod.table_path, bw.fs.join(custom_dir, text_mod.table))
-    if not copy_ok then
-      cleanup_bw_custom()
-      return false, "Failed copying localization table: " .. tostring(copy_err)
-    end
-    manifest_obj.display_name = text_mod.display_name .. " (Custom)"
-    manifest_obj.table = text_mod.table
-    manifest_obj.codepage = text_mod.codepage
-
-    if text_mod.font2d then
-      local f2d, f2d_err = copy_optional_font_files(text_mod.dir, custom_dir, text_mod.font2d)
-      if f2d_err then
-        cleanup_bw_custom()
-        return false, f2d_err
-      end
-      if f2d then
-        manifest_obj.font2d = f2d
-      end
-    end
-
-    if text_mod.menufont then
-      local mf, mf_err = copy_optional_font_files(text_mod.dir, custom_dir, text_mod.menufont)
-      if mf_err then
-        cleanup_bw_custom()
-        return false, mf_err
-      end
-      if mf then
-        manifest_obj.menufont = mf
-      end
-    end
-  end
-
-  if not voice_mod then
-    manifest_obj.voice = false
-  else
-    manifest_obj.voice = true
-    local dst_voice = bw.fs.join(custom_dir, VOICE_DIR_NAME)
-    local jok, jerr = bw.fs.junction(voice_mod.voice_dir, dst_voice)
-    if not jok then
-      bw.ui.log(string.format(
-        "bw_custom: junction to %s failed (%s); falling back to copy_dir",
-        voice_mod.voice_dir,
-        tostring(jerr)
-      ))
-      local cstats, cerr = bw.unpack.copy_dir(voice_mod.voice_dir, dst_voice)
-      if not cstats then
-        cleanup_bw_custom()
-        return false, "Failed copying voice directory into bw_custom: " .. tostring(cerr)
-      end
-    end
-  end
-
-  -- Write mod.json last so a partial build can never look like a valid mod.
-  local mj_ok, mj_err = bw.config.write_json(bw.fs.join(custom_dir, MOD_MANIFEST_FILE), manifest_obj)
-  if not mj_ok then
-    cleanup_bw_custom()
-    return false, "Failed writing bw_custom mod.json: " .. tostring(mj_err)
-  end
-
-  return true, nil
-end
-
-local function read_active_config_mod()
+local function read_localization_config()
   local cfg_path = get_openchaos_config_path()
   if not cfg_path or not bw.fs.is_file(cfg_path) then
-    return ""
+    return "", ""
   end
   local cfg = bw.config.read_json(cfg_path)
-  if type(cfg) == "table" and type(cfg.localization) == "table" and type(cfg.localization.mod) == "string" then
-    return cfg.localization.mod
+  if type(cfg) ~= "table" or type(cfg.localization) ~= "table" then
+    return "", ""
   end
-  return ""
+  local loc = cfg.localization
+  local legacy = (type(loc.mod) == "string") and loc.mod or ""
+  -- Match REQ-9 C++ semantics: missing key inherits legacy mod, explicit "" selects English.
+  local raw_text = (type(loc.text_mod) == "string") and loc.text_mod or legacy
+  local raw_voice = (type(loc.voice_mod) == "string") and loc.voice_mod or legacy
+  return normalize_config_mod_id(raw_text), normalize_config_mod_id(raw_voice)
 end
 
-local function write_active_config_mod(target_mod_id)
+local function write_localization_config(new_text, new_voice)
   local cfg_path = get_openchaos_config_path()
   if not cfg_path then
     return false, "OpenChaos appdata directory is unavailable"
   end
+
   local cfg
   if bw.fs.is_file(cfg_path) then
     cfg = bw.config.read_json(cfg_path)
@@ -1579,10 +1431,24 @@ local function write_active_config_mod(target_mod_id)
   else
     cfg = {}
   end
+
   if type(cfg.localization) ~= "table" then
     cfg.localization = {}
   end
-  cfg.localization.mod = target_mod_id
+
+  local text_val = normalize_config_mod_id(new_text)
+  local voice_val = normalize_config_mod_id(new_voice)
+
+  if string.lower(text_val) == string.lower(voice_val) then
+    cfg.localization.mod = text_val
+    cfg.localization.text_mod = nil
+    cfg.localization.voice_mod = nil
+  else
+    cfg.localization.mod = text_val
+    cfg.localization.text_mod = text_val
+    cfg.localization.voice_mod = voice_val
+  end
+
   local ok, err = bw.config.write_json(cfg_path, cfg)
   if not ok then
     return false, tostring(err)
@@ -1590,243 +1456,510 @@ local function write_active_config_mod(target_mod_id)
   return true, nil
 end
 
-local function read_bw_custom_manifest()
-  local custom_dir = get_bw_custom_dir()
-  local manifest_path = bw.fs.join(custom_dir, MOD_MANIFEST_FILE)
-  if not bw.fs.is_file(manifest_path) then
-    return nil
+local function resolve_active_localization(mods)
+  local raw_text, raw_voice = read_localization_config()
+
+  local cur_text = ""
+  local text_mod = nil
+  if raw_text ~= "" then
+    local found = find_mod_ci(mods, raw_text)
+    if found and found.has_text then
+      cur_text = found.id
+      text_mod = found
+    end
   end
-  local j = bw.config.read_json(manifest_path)
-  if type(j) ~= "table" then
-    return nil
+
+  local cur_voice = ""
+  local voice_mod = nil
+  if raw_voice ~= "" then
+    local found = find_mod_ci(mods, raw_voice)
+    if found and found.has_voice then
+      cur_voice = found.id
+      voice_mod = found
+    end
   end
-  return j
+
+  return cur_text, cur_voice, text_mod, voice_mod
 end
 
-local function files_match_content(src_path, dst_path)
-  if not bw.fs.is_file(src_path) or not bw.fs.is_file(dst_path) then
-    return false
+local function build_display_name_counts(mods)
+  local counts = {}
+  for i = 1, #mods do
+    local key = string.lower(mods[i].display_name)
+    counts[key] = (counts[key] or 0) + 1
   end
-  local sz_src = bw.fs.file_size(src_path)
-  local sz_dst = bw.fs.file_size(dst_path)
-  if not sz_src or not sz_dst or sz_src ~= sz_dst then
-    return false
-  end
-  local h_src = bw.hash.sha256_file(src_path)
-  local h_dst = bw.hash.sha256_file(dst_path)
-  return type(h_src) == "string" and h_src == h_dst
+  return counts
 end
 
-local function font_matches_source(src_dir, dst_dir, src_spec, dst_raw)
-  local src_has_files = type(src_spec) == "table"
-    and bw.fs.is_file(bw.fs.join(src_dir, src_spec.image))
-    and bw.fs.is_file(bw.fs.join(src_dir, src_spec.map))
-  if not src_has_files then
-    return dst_raw == nil
+local function format_mod_display_label(mod_entry, name_counts)
+  if not mod_entry then
+    return { en = "Original (English)", ru = "Оригинал (English)" }
   end
-  local dst_spec = parse_font_spec(dst_raw)
-  if not dst_spec or dst_spec.image ~= src_spec.image or dst_spec.map ~= src_spec.map then
-    return false
+  if name_counts and (name_counts[string.lower(mod_entry.display_name)] or 0) > 1 then
+    return string.format("%s (%s)", mod_entry.display_name, mod_entry.id)
   end
-  return files_match_content(bw.fs.join(src_dir, src_spec.image), bw.fs.join(dst_dir, dst_spec.image))
-    and files_match_content(bw.fs.join(src_dir, src_spec.map), bw.fs.join(dst_dir, dst_spec.map))
+  return mod_entry.display_name
 end
 
-local function is_bw_custom_healthy(mods, expected_text, expected_voice)
-  local custom_dir = get_bw_custom_dir()
-  local j = read_bw_custom_manifest()
-  if not j then
+local function is_russian_codepage(codepage)
+  if type(codepage) ~= "string" then
     return false
   end
-  if type(j.display_name) ~= "string" or j.display_name == "" then
-    return false
-  end
-  if not is_valid_single_component_name(j.table) then
-    return false
-  end
-  if type(j.codepage) ~= "string" or j.codepage == "" then
-    return false
-  end
-  local custom_table = bw.fs.join(custom_dir, j.table)
-  if not bw.fs.is_file(custom_table) then
-    return false
-  end
-  if j.bw_text_source ~= expected_text or j.bw_voice_source ~= expected_voice then
-    return false
-  end
-
-  if expected_text ~= ORIGINAL_VALUE then
-    local text_mod = find_mod_ci(mods, expected_text)
-    if not text_mod or not text_mod.has_text then
-      return false
-    end
-    if j.table ~= text_mod.table or j.codepage ~= text_mod.codepage then
-      return false
-    end
-    if not files_match_content(text_mod.table_path, custom_table) then
-      return false
-    end
-    if not font_matches_source(text_mod.dir, custom_dir, text_mod.font2d, j.font2d) then
-      return false
-    end
-    if not font_matches_source(text_mod.dir, custom_dir, text_mod.menufont, j.menufont) then
-      return false
-    end
-  else
-    if j.font2d ~= nil or j.menufont ~= nil then
-      return false
-    end
-  end
-
-  if expected_voice ~= ORIGINAL_VALUE then
-    if j.voice ~= true then
-      return false
-    end
-    if not bw.fs.is_dir(bw.fs.join(custom_dir, VOICE_DIR_NAME)) then
-      return false
-    end
-  else
-    if j.voice == true then
-      return false
-    end
-  end
-  return true
+  local low = string.lower(trim_whitespace(codepage))
+  return low == "cp1251" or low == "windows-1251"
 end
 
-local function resolve_current_localization_pair(mods)
-  local active_mod = read_active_config_mod()
-  if active_mod == "" then
-    return ORIGINAL_VALUE, ORIGINAL_VALUE
-  end
-
-  if string.lower(active_mod) == BW_CUSTOM_MOD_ID then
-    local j = read_bw_custom_manifest()
-    if not j then
-      return ORIGINAL_VALUE, ORIGINAL_VALUE
-    end
-    local text_id = ORIGINAL_VALUE
-    if type(j.bw_text_source) == "string" and j.bw_text_source ~= "" and j.bw_text_source ~= ORIGINAL_VALUE then
-      local tm = find_mod_ci(mods, j.bw_text_source)
-      if tm and tm.has_text then
-        text_id = tm.id
-      end
-    end
-    local voice_id = ORIGINAL_VALUE
-    if type(j.bw_voice_source) == "string" and j.bw_voice_source ~= "" and j.bw_voice_source ~= ORIGINAL_VALUE then
-      local vm = find_mod_ci(mods, j.bw_voice_source)
-      if vm and vm.has_voice then
-        voice_id = vm.id
-      end
-    end
-    return text_id, voice_id
-  end
-
-  local found = find_mod_ci(mods, active_mod)
-  if not found then
-    return ORIGINAL_VALUE, ORIGINAL_VALUE
-  end
-  local text_id = found.has_text and found.id or ORIGINAL_VALUE
-  local voice_id = found.has_voice and found.id or ORIGINAL_VALUE
-  return text_id, voice_id
-end
-
-local function apply_localization_selection(raw_text_id, raw_voice_id, existing_mods)
-  local mods = existing_mods or scan_localizations()
-
-  local text_id = ORIGINAL_VALUE
-  if type(raw_text_id) == "string" and raw_text_id ~= "" and raw_text_id ~= ORIGINAL_VALUE then
-    local tm = find_mod_ci(mods, raw_text_id)
-    if tm and tm.has_text then
-      text_id = tm.id
-    end
-  end
-
-  local voice_id = ORIGINAL_VALUE
-  if type(raw_voice_id) == "string" and raw_voice_id ~= "" and raw_voice_id ~= ORIGINAL_VALUE then
-    local vm = find_mod_ci(mods, raw_voice_id)
-    if vm and vm.has_voice then
-      voice_id = vm.id
-    end
-  end
-
-  if text_id == ORIGINAL_VALUE and voice_id == ORIGINAL_VALUE then
-    cleanup_bw_custom()
-    return write_active_config_mod("")
-  end
-
-  if text_id == voice_id then
-    cleanup_bw_custom()
-    return write_active_config_mod(text_id)
-  end
-
-  local ok, err = build_bw_custom(text_id, voice_id, mods)
-  if not ok then
-    return false, err
-  end
-  return write_active_config_mod(BW_CUSTOM_MOD_ID)
-end
-
-local function self_heal_bw_custom()
-  local active_mod = read_active_config_mod()
-  if string.lower(active_mod) ~= BW_CUSTOM_MOD_ID then
-    return
-  end
-
+local function detect_launcher_lang()
   local mods = scan_localizations()
-  local healed_text, healed_voice = resolve_current_localization_pair(mods)
-
-  if healed_text ~= healed_voice and is_bw_custom_healthy(mods, healed_text, healed_voice) then
-    return
+  local cur_text, _, text_mod = resolve_active_localization(mods)
+  if cur_text ~= "" then
+    local low = string.lower(cur_text)
+    if string.sub(low, 1, 7) == "russian" then
+      return "ru"
+    end
+    if text_mod and is_russian_codepage(text_mod.codepage) then
+      return "ru"
+    end
   end
-
-  bw.ui.log(string.format(
-    "bw_custom: self-healing broken composite mod (resolved text=%s, voice=%s)",
-    healed_text,
-    healed_voice
-  ))
-  local ok, err = apply_localization_selection(healed_text, healed_voice, mods)
-  if not ok then
-    bw.ui.log("bw_custom: self-heal failed: " .. tostring(err))
-  end
+  return bw.env.system_lang()
 end
 
-local function load_localization_settings(defaults)
+local function build_localization_slots()
   local mods = scan_localizations()
-  local text_id, voice_id = resolve_current_localization_pair(mods)
-  local out = {}
-  if type(defaults) == "table" then
-    for k, v in pairs(defaults) do
-      out[k] = v
-    end
-  end
-  out.loc_text = text_id
-  out.loc_voice = voice_id
-  return out
+  local _, _, text_mod, voice_mod = resolve_active_localization(mods)
+  local name_counts = build_display_name_counts(mods)
+
+  return {
+    {
+      id = "text",
+      label = { en = "Text source", ru = "Источник текста" },
+      value = format_mod_display_label(text_mod, name_counts),
+      tone = "emerald",
+    },
+    {
+      id = "voice",
+      label = { en = "Voice source", ru = "Источник озвучки" },
+      value = format_mod_display_label(voice_mod, name_counts),
+      tone = "emerald",
+    },
+  }
 end
 
-local function save_localization_settings(values)
-  local text_id = (type(values) == "table" and values.loc_text) or ORIGINAL_VALUE
-  local voice_id = (type(values) == "table" and values.loc_voice) or ORIGINAL_VALUE
-  local ok, err = apply_localization_selection(text_id, voice_id)
+local function build_localization_items()
+  local mods = scan_localizations()
+  local cur_text, cur_voice = resolve_active_localization(mods)
+  local name_counts = build_display_name_counts(mods)
+
+  local orig_unified = (cur_text == "" and cur_voice == "")
+  local items = {
+    {
+      id = ORIGINAL_VALUE,
+      title = { en = "Original (English)", ru = "Оригинал (English)" },
+      subtitle = {
+        en = "Built-in 1999 English text and voice-over",
+        ru = "Оригинальный английский текст и озвучка 1999 года",
+      },
+      actions = {
+        { id = "all",   label = { en = "Use All", ru = "Целиком" }, active = orig_unified },
+        { id = "text",  label = { en = "Text",    ru = "Текст"   }, active = (not orig_unified) and (cur_text == "") },
+        { id = "voice", label = { en = "Voice",   ru = "Озвучка" }, active = (not orig_unified) and (cur_voice == "") },
+      },
+    },
+  }
+
+  for i = 1, #mods do
+    local m = mods[i]
+    if m.has_text or m.has_voice then
+      local has_all = m.has_text and m.has_voice
+      local is_unified = has_all and (cur_text == m.id and cur_voice == m.id)
+      local actions = {}
+
+      if has_all then
+        actions[#actions + 1] = {
+          id = "all",
+          label = { en = "Use All", ru = "Целиком" },
+          active = is_unified,
+        }
+      end
+      if m.has_text then
+        actions[#actions + 1] = {
+          id = "text",
+          label = { en = "Text", ru = "Текст" },
+          active = (not is_unified) and (cur_text == m.id),
+        }
+      end
+      if m.has_voice then
+        actions[#actions + 1] = {
+          id = "voice",
+          label = { en = "Voice", ru = "Озвучка" },
+          active = (not is_unified) and (cur_voice == m.id),
+        }
+      end
+
+      local cap_en, cap_ru
+      if m.has_text and m.has_voice then
+        cap_en = "Text + Voice"
+        cap_ru = "Текст + озвучка"
+      elseif m.has_text then
+        cap_en = "Text only"
+        cap_ru = "Только текст"
+      else
+        cap_en = "Voice only"
+        cap_ru = "Только озвучка"
+      end
+
+      local loc_hint = m.user_folder
+        and ("AppData/" .. LOCALIZATIONS_DIR_NAME .. "/" .. m.id)
+        or (LOCALIZATIONS_DIR_NAME .. "/" .. m.id)
+
+      items[#items + 1] = {
+        id = m.id,
+        title = format_mod_display_label(m, name_counts),
+        subtitle = {
+          en = cap_en .. " | " .. loc_hint,
+          ru = cap_ru .. " | " .. loc_hint,
+        },
+        actions = actions,
+      }
+    end
+  end
+
+  return items
+end
+
+local function handle_localization_item_action(item_id, action_id)
+  local mods = scan_localizations()
+  local cur_text, cur_voice = resolve_active_localization(mods)
+
+  local target_id = ""
+  local target_mod = nil
+  if item_id ~= ORIGINAL_VALUE then
+    target_mod = find_mod_ci(mods, item_id)
+    if not target_mod then
+      error("Localization mod is no longer available: " .. tostring(item_id))
+    end
+    target_id = target_mod.id
+  end
+
+  local new_text = cur_text
+  local new_voice = cur_voice
+
+  if action_id == "all" then
+    if target_mod and not (target_mod.has_text and target_mod.has_voice) then
+      error("Selected mod does not provide both text and voice: " .. target_id)
+    end
+    new_text = target_id
+    new_voice = target_id
+  elseif action_id == "text" then
+    if target_mod and not target_mod.has_text then
+      error("Selected mod does not provide text translations: " .. target_id)
+    end
+    new_text = target_id
+  elseif action_id == "voice" then
+    if target_mod and not target_mod.has_voice then
+      error("Selected mod does not provide voice-over files: " .. target_id)
+    end
+    new_voice = target_id
+  else
+    error("Unknown localization action: " .. tostring(action_id))
+  end
+
+  local ok, err = write_localization_config(new_text, new_voice)
   if not ok then
-    error("Failed applying localization settings: " .. tostring(err))
+    error("Failed saving localization configuration: " .. tostring(err))
   end
-end
-
-local function reset_localization_settings(defaults)
-  local out = {}
-  if type(defaults) == "table" then
-    for k, v in pairs(defaults) do
-      out[k] = v
-    end
-  end
-  out.loc_text = ORIGINAL_VALUE
-  out.loc_voice = ORIGINAL_VALUE
-  return out
 end
 
 -- ============================================================================
--- Voice-Only Audio Import Action (Settings -> Localization)
+-- Achievements Showcase (Synced Catalog + Active Mod UTF-8 TSV + Atlas Crops)
+-- ============================================================================
+
+local function popcount32(mask)
+  if type(mask) ~= "number" or mask <= 0 then
+    return 0
+  end
+  local v = math.floor(mask) & 0xFFFFFFFF
+  local count = 0
+  while v ~= 0 do
+    v = v & (v - 1)
+    count = count + 1
+  end
+  return count
+end
+
+local function unescape_tsv_field(raw)
+  if not string.find(raw, "\\", 1, true) then
+    return raw
+  end
+  local out = {}
+  local i = 1
+  local n = #raw
+  while i <= n do
+    local ch = string.sub(raw, i, i)
+    if ch == "\\" then
+      if i + 1 > n then
+        return nil
+      end
+      local esc = string.sub(raw, i + 1, i + 1)
+      if esc == "\\" then
+        out[#out + 1] = "\\"
+        i = i + 2
+      elseif esc == "t" then
+        out[#out + 1] = "\t"
+        i = i + 2
+      elseif esc == "r" then
+        out[#out + 1] = "\r"
+        i = i + 2
+      elseif esc == "n" then
+        out[#out + 1] = "\n"
+        i = i + 2
+      elseif esc == "x" then
+        local hex = string.sub(raw, i + 2, i + 3)
+        local byte = (#hex == 2 and string.match(hex, "^%x%x$")) and tonumber(hex, 16) or nil
+        if not byte or byte < 0x20 then
+          return nil
+        end
+        out[#out + 1] = string.char(byte)
+        i = i + 4
+      else
+        return nil
+      end
+    else
+      out[#out + 1] = ch
+      i = i + 1
+    end
+  end
+  return table.concat(out)
+end
+
+local function load_loc_tsv_tables(table_path)
+  local content = bw.fs.read_text(table_path)
+  if type(content) ~= "string" or content == "" then
+    return nil
+  end
+  -- Strip optional UTF-8 BOM.
+  if string.sub(content, 1, 3) == "\239\187\191" then
+    content = string.sub(content, 4)
+  end
+
+  local tables = {
+    own = {},
+    any = {},
+    sty = {},
+  }
+
+  local pos = 1
+  local len = #content
+  while pos <= len do
+    local nl = string.find(content, "\n", pos, true)
+    local line
+    if nl then
+      line = string.sub(content, pos, nl - 1)
+      pos = nl + 1
+    else
+      line = string.sub(content, pos)
+      pos = len + 1
+    end
+    line = string.gsub(line, "\r$", "")
+
+    if line ~= "" and string.sub(line, 1, 1) ~= "#" then
+      local tab1 = string.find(line, "\t", 1, true)
+      if tab1 and tab1 > 1 then
+        local tab2 = string.find(line, "\t", tab1 + 1, true)
+        local tab3 = tab2 and string.find(line, "\t", tab2 + 1, true) or nil
+        if not tab3 then
+          local raw_key = string.sub(line, 1, tab1 - 1)
+          local raw_val = tab2 and string.sub(line, tab1 + 1, tab2 - 1) or string.sub(line, tab1 + 1)
+          local raw_ctx = tab2 and trim_whitespace(string.sub(line, tab2 + 1)) or ""
+
+          local ctx = nil
+          if raw_ctx == "" then
+            ctx = "any"
+          elseif raw_ctx == "own" or raw_ctx == "sty" then
+            ctx = raw_ctx
+          end
+
+          if ctx and raw_key ~= "" and raw_val ~= "" then
+            local key = unescape_tsv_field(raw_key)
+            local val = unescape_tsv_field(raw_val)
+            if key and key ~= "" and val then
+              -- First-row-wins matches loc_table.cpp try_emplace semantics.
+              if tables[ctx][key] == nil then
+                tables[ctx][key] = val
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  return tables
+end
+
+local function translate_own(tables, text)
+  if not tables or type(text) ~= "string" or text == "" then
+    return text
+  end
+  return tables.own[text] or tables.any[text] or text
+end
+
+local function translate_mission_piece(tables, piece)
+  if not tables or type(piece) ~= "string" or piece == "" then
+    return piece
+  end
+  return tables.own[piece] or tables.any[piece] or tables.sty[piece] or piece
+end
+
+local function translate_mission_label(tables, label)
+  if not tables or type(label) ~= "string" or label == "" then
+    return label
+  end
+  local direct = tables.own[label] or tables.any[label] or tables.sty[label]
+  if direct then
+    return direct
+  end
+  if not string.find(label, " / ", 1, true) then
+    return label
+  end
+  local parts = {}
+  local pos = 1
+  while true do
+    local sep = string.find(label, " / ", pos, true)
+    if sep then
+      parts[#parts + 1] = translate_mission_piece(tables, string.sub(label, pos, sep - 1))
+      pos = sep + 3
+    else
+      parts[#parts + 1] = translate_mission_piece(tables, string.sub(label, pos))
+      break
+    end
+  end
+  return table.concat(parts, " / ")
+end
+
+local function load_achievements_view()
+  local catalog_path = bw.fs.join(script_dir, ACHIEVEMENTS_CATALOG_FILE)
+  local catalog_json = bw.fs.is_file(catalog_path) and bw.config.read_json(catalog_path) or nil
+  if type(catalog_json) ~= "table" or type(catalog_json.achievements) ~= "table" then
+    bw.ui.log("achievements: catalog missing or invalid at " .. tostring(catalog_path))
+    return { unlocked = 0, total = 0, items = {} }
+  end
+
+  local state_map = {}
+  local ad = bw.env.appdata_dir()
+  if type(ad) == "string" and ad ~= "" then
+    local state_path = bw.fs.join(ad, ACHIEVEMENTS_STATE_FILE)
+    if bw.fs.is_file(state_path) then
+      local state_json = bw.config.read_json(state_path)
+      if type(state_json) == "table" and type(state_json.achievements) == "table" then
+        state_map = state_json.achievements
+      end
+    end
+  end
+
+  -- Translate achievement strings ONLY when an active text_mod is configured.
+  -- When text_mod == "", strictly keep English catalog strings (zero bundled RU fallback).
+  local loc_tables = nil
+  local mods = scan_localizations()
+  local cur_text, _, text_mod = resolve_active_localization(mods)
+  if cur_text ~= "" and text_mod and bw.fs.is_file(text_mod.table_path) then
+    loc_tables = load_loc_tsv_tables(text_mod.table_path)
+  end
+
+  local has_atlas = bw.fs.is_file(bw.fs.join(script_dir, ACHIEVEMENTS_ATLAS_FILE))
+  local entries = catalog_json.achievements
+  local items = {}
+  local unlocked_total = 0
+
+  for i = 1, #entries do
+    local entry = entries[i]
+    if type(entry) == "table" and type(entry.id) == "string" and entry.id ~= "" then
+      local rec = state_map[entry.id]
+      local unlocked = (type(rec) == "table" and rec.unlocked == true)
+      if unlocked then
+        unlocked_total = unlocked_total + 1
+      end
+
+      local progress_max = (type(entry.progress_max) == "number" and entry.progress_max >= 1)
+        and math.floor(entry.progress_max)
+        or 1
+      local raw_progress = (type(rec) == "table" and type(rec.progress) == "number")
+        and math.floor(rec.progress)
+        or 0
+      local mask_pop = (type(rec) == "table" and type(rec.mask) == "number")
+        and popcount32(rec.mask)
+        or 0
+      local progress = math.max(raw_progress, mask_pop)
+      if unlocked and progress < progress_max then
+        progress = progress_max
+      end
+      if progress < 0 then
+        progress = 0
+      elseif progress > progress_max then
+        progress = progress_max
+      end
+
+      local unlocked_at = nil
+      if unlocked and type(rec) == "table" and type(rec.unlocked_unix) == "number" and rec.unlocked_unix > 0 then
+        unlocked_at = math.floor(rec.unlocked_unix)
+      end
+
+      local item_tabs = { "all" }
+      if entry.category == "missions" then
+        item_tabs[#item_tabs + 1] = "missions"
+      else
+        item_tabs[#item_tabs + 1] = "general"
+      end
+      if unlocked then
+        item_tabs[#item_tabs + 1] = "unlocked"
+      end
+
+      local tag_text
+      if type(entry.mission_label) == "string" and entry.mission_label ~= "" then
+        tag_text = translate_mission_label(loc_tables, entry.mission_label)
+      else
+        tag_text = translate_own(loc_tables, "General")
+      end
+
+      local icon = nil
+      if has_atlas and type(entry.icon_index) == "number" and entry.icon_index >= 0 then
+        local icon_idx = math.floor(entry.icon_index)
+        local col = icon_idx % ACHIEVEMENTS_ATLAS_COLS
+        local row = math.floor(icon_idx / ACHIEVEMENTS_ATLAS_COLS)
+          + (unlocked and 0 or ACHIEVEMENTS_ATLAS_LOCKED_ROW_OFFSET)
+        icon = {
+          atlas = ACHIEVEMENTS_ATLAS_FILE,
+          x = col * ACHIEVEMENTS_ATLAS_CELL_PX,
+          y = row * ACHIEVEMENTS_ATLAS_CELL_PX,
+          w = ACHIEVEMENTS_ATLAS_CELL_PX,
+          h = ACHIEVEMENTS_ATLAS_CELL_PX,
+        }
+      end
+
+      items[#items + 1] = {
+        id = entry.id,
+        title = translate_own(loc_tables, entry.title_en or entry.id),
+        desc = translate_own(loc_tables, entry.hint_en or ""),
+        tag = tag_text,
+        tabs = item_tabs,
+        unlocked = unlocked,
+        unlocked_at = unlocked_at,
+        progress = progress,
+        max = progress_max,
+        icon = icon,
+      }
+    end
+  end
+
+  return {
+    unlocked = unlocked_total,
+    total = #items,
+    items = items,
+  }
+end
+
+-- ============================================================================
+-- Voice-Only Audio Import Action (Localizations Content Manager)
 -- ============================================================================
 
 local function sanitize_ascii_slug_part(raw)
@@ -1977,12 +2110,12 @@ local function collect_voice_candidate_groups(groups)
   end
 
   if #audio_groups > 0 then
-    return audio_groups
+    return audio_groups, false
   end
   if #lang_groups > 0 then
-    return lang_groups
+    return lang_groups, true
   end
-  return non_empty_groups
+  return non_empty_groups, true
 end
 
 local function detect_voice_optical_drives()
@@ -2063,7 +2196,7 @@ local function show_voice_import_error(title_en, title_ru, msg_en, msg_ru)
   })
 end
 
-local function pick_iscab_voice_group(candidates)
+local function pick_iscab_voice_group(candidates, is_fallback)
   if #candidates == 1 then
     return candidates[1].name
   end
@@ -2087,6 +2220,13 @@ local function pick_iscab_voice_group(candidates)
     label = { en = "Back", ru = "Назад" },
   }
 
+  local body_en = is_fallback
+    and "No dedicated audio-only group name was recognized in this archive. Choose the group that holds spoken dialogue (usually the larger media or language group with talk2/ or bink/ audio, rather than small interface/text groups)."
+    or "Multiple audio or language groups were found in this disc archive. Choose which group's speech and cutscene audio to import as a voice-only mod."
+  local body_ru = is_fallback
+    and "В этом архиве не нашлось группы с явным звуковым названием. Выберите группу, содержащую речевую озвучку (обычно это более крупная медиа- или языковая группа с файлами talk2/ или bink/, а не небольшая группа текста/интерфейса)."
+    or "В архиве диска найдено несколько звуковых или языковых групп. Выберите группу, озвучку из которой нужно импортировать как отдельный голосовой мод."
+
   local act = bw.ui.wizard_step({
     kind = "info",
     title = {
@@ -2094,8 +2234,8 @@ local function pick_iscab_voice_group(candidates)
       ru = "Выберите звуковую группу для импорта",
     },
     body = {
-      en = "Multiple audio or language groups were found in this disc archive. Choose which group's speech and cutscene audio to import as a voice-only mod.",
-      ru = "В архиве диска найдено несколько звуковых или языковых групп. Выберите группу, озвучку из которой нужно импортировать как отдельный голосовой мод.",
+      en = body_en,
+      ru = body_ru,
     },
     status = {
       en = table.concat(lines_en, " | "),
@@ -2164,12 +2304,12 @@ local function finalize_voice_only_mod(mod_dir, slug, display_name, stats)
     },
     body = {
       en = string.format(
-        "Voice-over files were imported into localizations/%s as '%s'. You can now select it in Settings -> Localization -> Voice.",
+        "Voice-over files were imported into localizations/%s as '%s'. You can now select its Voice button in Localizations.",
         slug,
         display_name
       ),
       ru = string.format(
-        "Файлы озвучки импортированы в папку localizations/%s под именем '%s'. Теперь её можно выбрать в меню Настройки -> Локализация -> Озвучка.",
+        "Файлы озвучки импортированы в папку localizations/%s под именем '%s'. Теперь её можно выбрать кнопкой «Озвучка» в меню «Локализации».",
         slug,
         display_name
       ),
@@ -2185,7 +2325,7 @@ local function finalize_voice_only_mod(mod_dir, slug, display_name, stats)
   return true
 end
 
-local function import_voice_from_iscab(src_dir, hdr_path, source_label)
+local function import_voice_from_iscab(hdr_path)
   bw.ui.progress(0, 1, {
     en = "Inspecting InstallShield archive header...",
     ru = "Анализ заголовка архива InstallShield...",
@@ -2201,7 +2341,7 @@ local function import_voice_from_iscab(src_dir, hdr_path, source_label)
     return false
   end
 
-  local candidates = collect_voice_candidate_groups(info.groups)
+  local candidates, is_fallback = collect_voice_candidate_groups(info.groups)
   if #candidates == 0 then
     show_voice_import_error(
       "No Audio Files Found",
@@ -2211,18 +2351,13 @@ local function import_voice_from_iscab(src_dir, hdr_path, source_label)
     )
     return false
   end
-  local chosen_group = pick_iscab_voice_group(candidates)
+  local chosen_group = pick_iscab_voice_group(candidates, is_fallback)
   if not chosen_group then
     return false
   end
 
-  local slug_seed = chosen_group or (source_label ~= "" and source_label) or basename_of_path(src_dir)
-  local slug, dedup_idx = allocate_unique_voice_slug(slug_seed)
-  local display_name = build_voice_display_name(
-    chosen_group or (source_label ~= "" and source_label) or basename_of_path(src_dir),
-    slug,
-    dedup_idx
-  )
+  local slug, dedup_idx = allocate_unique_voice_slug(chosen_group)
+  local display_name = build_voice_display_name(chosen_group, slug, dedup_idx)
 
   local mod_dir = bw.fs.join(exe_dir, LOCALIZATIONS_DIR_NAME, slug)
   local voice_dst = bw.fs.join(mod_dir, VOICE_DIR_NAME)
@@ -2238,12 +2373,10 @@ local function import_voice_from_iscab(src_dir, hdr_path, source_label)
   end
 
   local opts = {
+    groups = { chosen_group },
     include = VOICE_IMPORT_INCLUDES,
     on_progress = make_progress_callback("Importing voice", "Импорт озвучки"),
   }
-  if chosen_group then
-    opts.groups = { chosen_group }
-  end
 
   local stats, err = bw.unpack.iscab(hdr_path, voice_dst, opts)
   if not stats then
@@ -2396,7 +2529,7 @@ local function run_import_voice_wizard()
             "В выбранной папке не найден архив data1.hdr и отсутствуют папки озвучки talk2/ или bink/."
           )
         elseif resolved.kind == "iscab" then
-          if import_voice_from_iscab(resolved.path, resolved.hdr_path, basename_of_path(picked)) then
+          if import_voice_from_iscab(resolved.hdr_path) then
             return
           end
         else
@@ -2410,7 +2543,7 @@ local function run_import_voice_wizard()
       if cd_idx and optical[cd_idx] then
         local d = optical[cd_idx]
         if d.kind == "iscab" then
-          if import_voice_from_iscab(d.path, d.hdr_path, d.label) then
+          if import_voice_from_iscab(d.hdr_path) then
             return
           end
         else
@@ -2435,6 +2568,12 @@ return {
   title = "URBAN CHAOS",
   window_title = "Urban Chaos: Basov Works",
   version = "1.0.2-gd.19",
+
+  detect_lang = function()
+    return detect_launcher_lang()
+  end,
+  lang_switcher = true,
+  languages = { "en", "ru" },
 
   backdrop = "backdrop.jpg",
   appdata_dir = "OpenChaos",
@@ -2578,59 +2717,66 @@ return {
     },
   },
 
-  settings = {
-    tabs = {
+  content_manager = {
+    id = "localizations",
+    label = { en = "Localizations", ru = "Локализации" },
+    title = { en = "Localizations", ru = "Локализации" },
+    hint = {
+      en = "Choose text and voice localizations independently or import voice-over from another edition.",
+      ru = "Независимый выбор текста и озвучки, а также импорт голосовой дорожки с другого издания.",
+    },
+    empty_text = {
+      en = "No localization mods found.",
+      ru = "Моды локализации не найдены.",
+    },
+    slots = function()
+      return build_localization_slots()
+    end,
+    items = function()
+      return build_localization_items()
+    end,
+    on_item_action = function(item_id, action_id)
+      handle_localization_item_action(item_id, action_id)
+    end,
+    header_actions = {
       {
-        id = "localization",
-        label = { en = "Localization", ru = "Локализация" },
-        rows = {
-          {
-            id = "loc_text",
-            kind = "selector",
-            label = { en = "Text", ru = "Текст" },
-            desc = {
-              en = "Language of menus, subtitles, briefings, and interface fonts.",
-              ru = "Язык меню, субтитров, брифингов и шрифтов интерфейса.",
-            },
-            default = ORIGINAL_VALUE,
-            options = function()
-              return build_text_options()
-            end,
-          },
-          {
-            id = "loc_voice",
-            kind = "selector",
-            label = { en = "Voice", ru = "Озвучка" },
-            desc = {
-              en = "Spoken dialogue, radio calls, barks, and cutscene audio.",
-              ru = "Озвучка диалогов, рации, реплик прохожих и роликов.",
-            },
-            default = ORIGINAL_VALUE,
-            options = function()
-              return build_voice_options()
-            end,
-          },
-          {
-            id = "import_voice",
-            kind = "action",
-            label = { en = "Import Voice-Over", ru = "Импорт озвучки" },
-            button = { en = "Import...", ru = "Импортировать..." },
-            desc = {
-              en = "Import spoken audio (talk2, sfx, cutscenes) from another disc or folder as a voice-only mod.",
-              ru = "Импортировать озвучку (talk2, sfx, ролики) с другого диска или из папки как отдельный голосовой мод.",
-            },
-            on_action = function(_current_values)
-              run_import_voice_wizard()
-            end,
-          },
+        id = "import_voice",
+        label = { en = "Import Voice...", ru = "Импорт озвучки..." },
+        desc = {
+          en = "Import spoken audio (talk2, sfx, cutscenes) from another disc or folder as a voice-only mod.",
+          ru = "Импортировать озвучку (talk2, sfx, ролики) с другого диска или из папки как отдельный голосовой мод.",
         },
+        on_action = function()
+          run_import_voice_wizard()
+        end,
       },
     },
   },
 
-  on_init = function()
-    self_heal_bw_custom()
-  end,
+  achievements = {
+    id = "achievements",
+    label = { en = "Achievements", ru = "Достижения" },
+    title = { en = "Achievements", ru = "Достижения" },
+    hint = {
+      en = "View all 41 achievements, hints, and unlock progress.",
+      ru = "Просмотр достижений, подсказок и прогресса открытия.",
+    },
+    empty_text = {
+      en = "No achievements in this category yet.",
+      ru = "В этой категории пока нет достижений.",
+    },
+    tabs = {
+      { id = "all",      label = { en = "All",      ru = "Все"      } },
+      { id = "missions", label = { en = "Missions", ru = "Миссии"   } },
+      { id = "general",  label = { en = "General",  ru = "Общие"    } },
+      { id = "unlocked", label = { en = "Unlocked", ru = "Открытые" } },
+    },
+    load = function()
+      return load_achievements_view()
+    end,
+  },
+
+  -- `settings` intentionally omitted: Hub Settings button stays hidden (in-game Settings handles game options).
 
   needs_setup = function()
     return validate_clean_english(exe_dir).status ~= "valid"
@@ -2640,20 +2786,7 @@ return {
     run_setup_wizard()
   end,
 
-  load_settings = function(defaults)
-    return load_localization_settings(defaults)
-  end,
-
-  save_settings = function(values)
-    save_localization_settings(values)
-  end,
-
-  reset_settings = function(defaults)
-    return reset_localization_settings(defaults)
-  end,
-
   launch = function(_mode_id, _settings)
-    self_heal_bw_custom()
     local args = {}
     local extra = bw.env.passthrough_args()
     if type(extra) == "table" then

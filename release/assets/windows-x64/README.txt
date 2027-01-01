@@ -12,14 +12,17 @@ Basov Works fork & community:
 - Boosty:   https://boosty.to/gamesdev
 
 Key features:
-- Open-source BWLauncher (fallen.exe, MIT): lightweight hub launcher with
-  SHA-256-verified GitHub Releases auto-updates (atomic apply with rollback,
-  preserves config.ini), clean-room Setup Wizard (auto-detects Steam, GOG,
-  retail 1999 CDs via DATA1.CAB + data1.hdr, or a selected clean English
-  folder while skipping legacy .exe/.dll/disc protection files), Custom
-  Localization Mixer (Settings > Localization: independent Text and Voice
-  selection plus Import Voice-Over wizard for audio from another disc or
-  folder), and Additional Materials links (Interactive Mission Maps,
+- Open-source BWLauncher (fallen.exe, MIT): lightweight hub launcher with an
+  EN | RU launcher language switcher, SHA-256-verified GitHub Releases
+  auto-updates (atomic apply with rollback, preserves config.ini), clean-room
+  Setup Wizard (auto-detects Steam, GOG, retail 1999 CDs via DATA1.CAB +
+  data1.hdr, or a selected clean English folder while skipping legacy
+  .exe/.dll/disc protection files), dedicated Localizations Hub menu
+  (independent native Text and Voice selection via OpenChaos.config.json plus
+  Import Voice... wizard for audio from another disc or folder), dedicated
+  Achievements Hub menu (41 achievements with All / Missions / General /
+  Unlocked tabs, progress bars, atlas icons, and live localization from the
+  active text mod), and Additional Materials links (Interactive Mission Maps,
   OpenChaos Block Editor, Darcis Shield, and Russian Localization on Russian
   Windows). For direct launch with no launcher, run OpenChaos.exe directly.
 - Unified in-game Settings menu (accessible from both Main Menu > Options and
@@ -63,8 +66,8 @@ Key features:
   quicksaves
 - In-mission quick save and load (pause menu, separate slots per level/pack)
 - Localization mod support (unpack mods into localizations/, select under
-  Options > Game > Language in-game or mix Text and Voice independently in
-  fallen.exe > Settings > Localization; no translation is included)
+  Options > Game > Language in-game or pick Text and Voice independently in
+  fallen.exe > Localizations; no translation is included)
 - Restored broken/cut-off campaign cutscenes and dialogue chains (police1
   witness argument and Deeks opener, police2 rooftop ending and park lines,
   police4 basketball argument and fight, factory1 intro and fleeing cop,
@@ -103,16 +106,16 @@ How to run
      will copy or extract clean English assets from Steam, GOG, or an original
      retail CD.
 3. Launch the game via Steam, GOG, or fallen.exe to open BWLauncher (auto-
-   updates, Setup Wizard, Custom Localization Text+Voice mixer, Additional
-   Materials), or run OpenChaos.exe directly to launch the game with no
-   launcher.
+   updates, Setup Wizard, Localizations Text+Voice manager, Achievements
+   browser, EN | RU switcher, Additional Materials), or run OpenChaos.exe
+   directly to launch the game with no launcher.
 
 Note: asset mods for the original game generally work; mods that patch the
 original .exe or inject .dll files are not used by OpenChaos (removing
 leftover mod .dll files from the game folder is recommended). Translations
 and alternate voice-overs should be added on top of the clean English base
 as localization mods (or imported as voice-only mods via fallen.exe >
-Settings > Localization > Import Voice-Over).
+Localizations > Import Voice...).
 
 Controls
 --------

@@ -1,0 +1,415 @@
+{
+  "schema_version": 1,
+  "achievements": [
+    {
+      "id": "mech_can_juggle",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Tin Can Juggler",
+      "hint_en": "Shoot a thrown can twice before it hits the ground.",
+      "progress_max": 1,
+      "icon_index": 0
+    },
+    {
+      "id": "mech_goomba_stomp",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Special Delivery",
+      "hint_en": "Land on an enemy's head from up high.",
+      "progress_max": 1,
+      "icon_index": 1
+    },
+    {
+      "id": "mech_car_surf",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Roof Patrol",
+      "hint_en": "Take down an enemy while riding on the roof of a moving car.",
+      "progress_max": 1,
+      "icon_index": 2
+    },
+    {
+      "id": "mech_lamppost_kill",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Lights Out",
+      "hint_en": "Hurt an enemy with an exploding streetlamp.",
+      "progress_max": 1,
+      "icon_index": 3
+    },
+    {
+      "id": "mech_jump_hazard",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Hopscotch",
+      "hint_en": "You don't always have to walk around a mine or laser tripwire.",
+      "progress_max": 1,
+      "icon_index": 4
+    },
+    {
+      "id": "mech_mib_collateral",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Friendly Fire",
+      "hint_en": "Hurt an enemy with a cultist's explosion.",
+      "progress_max": 1,
+      "icon_index": 5
+    },
+    {
+      "id": "mech_can_stealth_ko",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "What's That Noise?",
+      "hint_en": "Distract an enemy with an empty can and quietly knock them out.",
+      "progress_max": 1,
+      "icon_index": 6
+    },
+    {
+      "id": "mech_block_sweep",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Kung Fu",
+      "hint_en": "Counter a blow with a leg sweep.",
+      "progress_max": 1,
+      "icon_index": 7
+    },
+    {
+      "id": "mech_disarm_arrest",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Disarmed & Booked",
+      "hint_en": "Knock the gun out of their hands, then close the case with cuffs.",
+      "progress_max": 1,
+      "icon_index": 8
+    },
+    {
+      "id": "mech_iron_roper",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Iron Man",
+      "hint_en": "As Roper, jump from maximum height (make sure you have enough health).",
+      "progress_max": 1,
+      "icon_index": 9
+    },
+    {
+      "id": "mech_slide_bowling",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Strike!",
+      "hint_en": "Take down two or more enemies in a single slide.",
+      "progress_max": 1,
+      "icon_index": 10
+    },
+    {
+      "id": "mech_bench_sit",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Let the World Wait",
+      "hint_en": "Take a quiet breather while everything around you burns.",
+      "progress_max": 1,
+      "icon_index": 39
+    },
+    {
+      "id": "mech_flying_kick",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Airborne Assault",
+      "hint_en": "Take down an enemy with a flying kick.",
+      "progress_max": 1,
+      "icon_index": 40
+    },
+    {
+      "id": "miss_clean_driver",
+      "category": "missions",
+      "mission_leaf": "testdrive1a|testdrive2|testdrive3",
+      "mission_label": "Driving Exam",
+      "title_en": "Cone Conservationist",
+      "hint_en": "Pass a driving exam without touching a single cone.",
+      "progress_max": 1,
+      "icon_index": 11
+    },
+    {
+      "id": "miss_by_the_book",
+      "category": "missions",
+      "mission_leaf": "fight1|fight2",
+      "mission_label": "Combat Exam",
+      "title_en": "By the Book",
+      "hint_en": "Pass a combat exam without a single kill.",
+      "progress_max": 1,
+      "icon_index": 12
+    },
+    {
+      "id": "miss_caught_short",
+      "category": "missions",
+      "mission_leaf": "police1|wstores1",
+      "mission_label": "RTA / Arms Breaker",
+      "title_en": "Caught Short",
+      "hint_en": "Arrest the guy taking a leak in public.",
+      "progress_max": 1,
+      "icon_index": 13
+    },
+    {
+      "id": "miss_police1_all_muggers",
+      "category": "missions",
+      "mission_leaf": "police1",
+      "mission_label": "RTA",
+      "title_en": "Full Sweep",
+      "hint_en": "One mugger will do for the report. Arrest all three.",
+      "progress_max": 3,
+      "icon_index": 14
+    },
+    {
+      "id": "miss_police1_witnesses",
+      "category": "missions",
+      "mission_leaf": "police1",
+      "mission_label": "RTA",
+      "title_en": "Two, Three, or Four?",
+      "hint_en": "Question the witnesses at the crime scene.",
+      "progress_max": 1,
+      "icon_index": 15
+    },
+    {
+      "id": "miss_police2_mucky",
+      "category": "missions",
+      "mission_leaf": "police2",
+      "mission_label": "The Jump",
+      "title_en": "Who's the Muckiest?",
+      "hint_en": "A streetlamp and a mailbox hide a secret test - no second chances.",
+      "progress_max": 1,
+      "icon_index": 16
+    },
+    {
+      "id": "miss_police2_miles",
+      "category": "missions",
+      "mission_leaf": "police2",
+      "mission_label": "The Jump",
+      "title_en": "You Owe Me One",
+      "hint_en": "Help a fellow officer find his car.",
+      "progress_max": 1,
+      "icon_index": 17
+    },
+    {
+      "id": "miss_police3_pigeons",
+      "category": "missions",
+      "mission_leaf": "police3",
+      "mission_label": "Gun Hunt",
+      "title_en": "Save the Pigeons",
+      "hint_en": "Save the birds by arresting the poacher.",
+      "progress_max": 1,
+      "icon_index": 18
+    },
+    {
+      "id": "miss_bball2_stash",
+      "category": "missions",
+      "mission_leaf": "bball2",
+      "mission_label": "Gatecrasher",
+      "title_en": "Lion's Share",
+      "hint_en": "A stone lion and a couple of trees need your attention.",
+      "progress_max": 1,
+      "icon_index": 19
+    },
+    {
+      "id": "miss_bball2_corpse",
+      "category": "missions",
+      "mission_leaf": "bball2",
+      "mission_label": "Gatecrasher",
+      "title_en": "Cold Case",
+      "hint_en": "Find out where that smell is coming from.",
+      "progress_max": 1,
+      "icon_index": 20
+    },
+    {
+      "id": "miss_wstores1_mary",
+      "category": "missions",
+      "mission_leaf": "wstores1",
+      "mission_label": "Arms Breaker",
+      "title_en": "Bloody Mary",
+      "hint_en": "Arrest Mary Schwartz - the precinct wants her alive.",
+      "progress_max": 1,
+      "icon_index": 21
+    },
+    {
+      "id": "miss_e3_jumper",
+      "category": "missions",
+      "mission_leaf": "e3",
+      "mission_label": "Media Trouble",
+      "title_en": "Crisis Counselor",
+      "hint_en": "Bring a rooftop panicker back down to earth - the safe way.",
+      "progress_max": 1,
+      "icon_index": 22
+    },
+    {
+      "id": "miss_westcrime1_schwarz",
+      "category": "missions",
+      "mission_leaf": "westcrime1",
+      "mission_label": "Urban Shakedown",
+      "title_en": "Partner in Arms",
+      "hint_en": "Fight alongside Schwartz and keep him alive.",
+      "progress_max": 1,
+      "icon_index": 23
+    },
+    {
+      "id": "miss_carbomb1_tape",
+      "category": "missions",
+      "mission_leaf": "carbomb1",
+      "mission_label": "Auto-Destruct",
+      "title_en": "Caught on Tape",
+      "hint_en": "Evidence must be found. It's evidence. You've got to find evidence!",
+      "progress_max": 1,
+      "icon_index": 24
+    },
+    {
+      "id": "miss_botanicc_tourist",
+      "category": "missions",
+      "mission_leaf": "botanicc",
+      "mission_label": "Grim Gardens",
+      "title_en": "Culture Vulture",
+      "hint_en": "Check out the sights in the botanical gardens.",
+      "progress_max": 6,
+      "icon_index": 25
+    },
+    {
+      "id": "miss_semtex_rooftop",
+      "category": "missions",
+      "mission_leaf": "semtex",
+      "mission_label": "Semtex",
+      "title_en": "Close Call",
+      "hint_en": "Cancel an unauthorized flight.",
+      "progress_max": 1,
+      "icon_index": 26
+    },
+    {
+      "id": "miss_awol1_knock",
+      "category": "missions",
+      "mission_leaf": "awol1",
+      "mission_label": "Cop Killers",
+      "title_en": "Knock and Run!",
+      "hint_en": "Not every door in this neighborhood welcomes visitors - test your luck.",
+      "progress_max": 1,
+      "icon_index": 27
+    },
+    {
+      "id": "miss_awol1_challenge",
+      "category": "missions",
+      "mission_leaf": "awol1",
+      "mission_label": "Cop Killers",
+      "title_en": "Asked For It",
+      "hint_en": "One loudmouth punk is practically begging to be cuffed. Don't disappoint him.",
+      "progress_max": 1,
+      "icon_index": 28
+    },
+    {
+      "id": "miss_park2_bonus_squads",
+      "category": "missions",
+      "mission_leaf": "park2",
+      "mission_label": "Psycho Park",
+      "title_en": "Park Cleanup",
+      "hint_en": "Take down two extra gangs in the park the briefing forgot to mention.",
+      "progress_max": 2,
+      "icon_index": 29
+    },
+    {
+      "id": "miss_skymiss2_no_losses",
+      "category": "missions",
+      "mission_leaf": "skymiss2",
+      "mission_label": "Stern Revenge",
+      "title_en": "No Hostage Left Behind",
+      "hint_en": "Finish the operation with every hostage alive.",
+      "progress_max": 1,
+      "icon_index": 30
+    },
+    {
+      "id": "miss_gordout1_civilian",
+      "category": "missions",
+      "mission_leaf": "gordout1",
+      "mission_label": "Headline Hostage",
+      "title_en": "Extra Passenger",
+      "hint_en": "Gordansky isn't the only captive here. Find the other one and keep him alive.",
+      "progress_max": 1,
+      "icon_index": 31
+    },
+    {
+      "id": "miss_baalrog3_badge",
+      "category": "missions",
+      "mission_leaf": "baalrog3",
+      "mission_label": "Insane Assault",
+      "title_en": "Under the Beast's Nose",
+      "hint_en": "The heat brought a reward - grab it before you walk past.",
+      "progress_max": 1,
+      "icon_index": 32
+    },
+    {
+      "id": "miss_gangorder2_plan_b",
+      "category": "missions",
+      "mission_leaf": "gangorder2",
+      "mission_label": "Rat Catch",
+      "title_en": "Plan B",
+      "hint_en": "Don't babysit the kid. Cause some chaos!",
+      "progress_max": 1,
+      "icon_index": 33
+    },
+    {
+      "id": "miss_alien_contacts",
+      "category": "missions",
+      "mission_leaf": "police2|wstores1|carbomb1",
+      "mission_label": "3 Missions",
+      "title_en": "Close Encounters of the Third Kind",
+      "hint_en": "Make contact with three UFO believers.",
+      "progress_max": 3,
+      "icon_index": 34
+    },
+    {
+      "id": "joke_gordansky",
+      "category": "missions",
+      "mission_leaf": "botanicc|gordout1",
+      "mission_label": "Grim Gardens / Headline Hostage",
+      "title_en": "Press Under Arrest",
+      "hint_en": "Sometimes it's simpler to arrest the reporter than rescue her.",
+      "progress_max": 1,
+      "icon_index": 35
+    },
+    {
+      "id": "joke_deeks",
+      "category": "missions",
+      "mission_leaf": "police3|semtex",
+      "mission_label": "Gun Hunt / Semtex",
+      "title_en": "Informant Turnover",
+      "hint_en": "Thanks for the tip, Deeks. Hands behind your back!",
+      "progress_max": 1,
+      "icon_index": 36
+    },
+    {
+      "id": "joke_friendly_cuff",
+      "category": "missions",
+      "mission_leaf": "testdrive1a|testdrive2|testdrive3",
+      "mission_label": "Driving Exam",
+      "title_en": "Supervisory Review",
+      "hint_en": "Practice your arrests on the instructor. That's what he's here for.",
+      "progress_max": 1,
+      "icon_index": 37
+    },
+    {
+      "id": "joke_hot_potato",
+      "category": "general",
+      "mission_leaf": null,
+      "mission_label": null,
+      "title_en": "Hot Potato",
+      "hint_en": "Instructions: pull pin, throw. You skipped step two.",
+      "progress_max": 1,
+      "icon_index": 38
+    }
+  ]
+}

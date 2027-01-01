@@ -31,12 +31,22 @@ endif
 	  exit 1; \
 	fi
 	@if [ "$(PLATFORM)" = "windows-x64" ]; then \
-	  for req in bw_launcher/bw_launcher.exe bw_launcher/bw_launcher.lua bw_launcher/backdrop.jpg; do \
+	  for req in \
+	    bw_launcher/bw_launcher.exe \
+	    bw_launcher/bw_launcher.lua \
+	    bw_launcher/backdrop.jpg \
+	    bw_launcher/achievements_catalog.json \
+	    new_game/resources/achievements/achievements_atlas.png \
+	    tools/export_achievements_catalog.py; do \
 	    if [ ! -f "$$req" ]; then \
 	      echo "ERROR: Required BWLauncher file not found: $$req" >&2; \
 	      exit 1; \
 	    fi; \
 	  done; \
+	  PY_BIN="python"; \
+	  command -v python >/dev/null 2>&1 || PY_BIN="python3"; \
+	  echo "Checking achievements catalog parity..."; \
+	  "$$PY_BIN" tools/export_achievements_catalog.py --check || exit 1; \
 	  GATE_SCRIPT=""; \
 	  for cand in "../../../../tools/bw_launcher_gate.py" "../../tools/bw_launcher_gate.py"; do \
 	    if [ -f "$$cand" ]; then \
@@ -45,10 +55,10 @@ endif
 	    fi; \
 	  done; \
 	  if [ -n "$$GATE_SCRIPT" ]; then \
-	    PY_BIN="python"; \
-	    command -v python >/dev/null 2>&1 || PY_BIN="python3"; \
 	    echo "Running BWLauncher release gate ($$GATE_SCRIPT)..."; \
 	    "$$PY_BIN" "$$GATE_SCRIPT" check --launcher bw_launcher/bw_launcher.exe --no-run-check || exit 1; \
+	  else \
+	    echo "NOTE: Studio bw_launcher_gate.py not found in parent workspace; skipping BWLauncher version gate."; \
 	  fi; \
 	fi
 	@rm -rf "$(DIST_DIR)"
@@ -63,6 +73,8 @@ endif
 	  mkdir -p "$$STAGING/bw_launcher"; \
 	  cp "bw_launcher/bw_launcher.lua" "$$STAGING/bw_launcher/"; \
 	  cp "bw_launcher/backdrop.jpg" "$$STAGING/bw_launcher/"; \
+	  cp "bw_launcher/achievements_catalog.json" "$$STAGING/bw_launcher/"; \
+	  cp "new_game/resources/achievements/achievements_atlas.png" "$$STAGING/bw_launcher/achievements_atlas.png"; \
 	fi; \
 	sed 's/{{VERSION}}/$(VERSION)/g' "$(RELEASE_ASSETS)/README.txt" > "$$STAGING/OpenChaos-readme.txt"; \
 	for extra in "$(RELEASE_ASSETS)"/*.command "$(RELEASE_ASSETS)"/*.sh; do \
@@ -75,7 +87,9 @@ endif
 	  cp -r "$(RELEASE_DIR)/assets/localizations" "$$STAGING/"; \
 	fi; \
 	if [ "$(PLATFORM)" = "windows-x64" ]; then \
-	  powershell -NoProfile -Command "Compress-Archive -Path '$(DIST_DIR)/$$ARCHIVE/*' -DestinationPath '$(DIST_DIR)/$$ARCHIVE.zip' -Force"; \
+	  PY_BIN="python"; \
+	  command -v python >/dev/null 2>&1 || PY_BIN="python3"; \
+	  "$$PY_BIN" -c 'import os, sys, zipfile; src, dst = sys.argv[1], sys.argv[2]; zf = zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9); [zf.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), src).replace(chr(92), "/")) for r, ds, fs in os.walk(src) for _ in (ds.sort(), fs.sort())[:1] for f in fs]; zf.close()' "$$STAGING" "$(DIST_DIR)/$$ARCHIVE.zip"; \
 	  rm -rf "$$STAGING"; \
 	else \
 	  (cd "$$STAGING" && zip -r "../$$ARCHIVE.zip" .); \
