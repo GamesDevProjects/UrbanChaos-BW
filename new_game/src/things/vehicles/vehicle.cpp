@@ -2813,11 +2813,14 @@ static void pedals(Vehicle* veh, VehInfo* vinfo, SLONG velocity, UBYTE& friction
                     accel = 0;
             }
 
-            // Analog throttle: scale accel by R2 trigger position (gamepad
-            // only). Full press = full accel, partial = proportional.
-            const int r2 = input_trigger_raw(ACT_CAR_ACCEL_GTRIG);
-            if (active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE && r2 > 0 && r2 < 240) {
-                accel = static_cast<SWORD>((static_cast<SLONG>(accel) * r2) / 255);
+            // Analog throttle: scale accel by R2 trigger position (player
+            // gamepad only, never AI traffic). Full press = full accel,
+            // partial = proportional.
+            if (is_player && active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE) {
+                const int r2 = input_trigger_raw(ACT_CAR_ACCEL_GTRIG);
+                if (r2 > 0 && r2 < 240) {
+                    accel = static_cast<SWORD>((static_cast<SLONG>(accel) * r2) / 255);
+                }
             }
 
             if ((velocity < -200) || ((veh->DControl & VEH_FASTER) && (velocity < 400))) {

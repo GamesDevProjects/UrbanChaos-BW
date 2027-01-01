@@ -167,6 +167,21 @@ void DIALOGUE_FIXES_patch_event_point(const char* fname_level, SLONG ep_index, E
         }
     }
 
+    // police3.ucm ("Gun Hunt"): EP#208 ("Control? I got that weapon secured")
+    // had Data[2] = 114 (street cop near the diner) instead of Data[2] = 1
+    // (Darci solo radio), blocking the line until Darci gained LOS to cop #114.
+    if (ep_index == 208
+        && oc_stricmp(leaf, "police3.ucm") == 0
+        && ep->WaypointType == WPT_CONVERSATION
+        && ep->TriggeredBy == TT_DEPENDENCY
+        && ep->EPRef == 72
+        && ep->Data[1] == 1
+        && ep->Data[2] == 114
+        && ep->Data[9] == 178) {
+        ep->Data[2] = 1;
+        return;
+    }
+
     // police4.ucm: post-argument WPT_ADJUST_ENEMY slots #7 and #10 set AI = PCOM_AI_ASSASIN (3)
     // targeting each other (#91 <-> #92), but left Data[3] = 0 (PCOM_MOVE_STILL), sending the
     // unarmed civilians into PCOM_AI_STATE_SNIPE instead of PCOM_MOVE_FOLLOW (Data[3] = 4).
