@@ -1,4 +1,4 @@
--- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.9.0 manifest
+-- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.10.0 manifest
 -- Hub manifest, Additional Materials, clean-English base validator, Screen 0 Setup Wizard,
 -- Localizations Content Manager (native split text/voice + Voice-Only Import wizard),
 -- and Achievements showcase screen.
@@ -32,7 +32,7 @@ local ACHIEVEMENTS_ATLAS_COLS = 16
 local ACHIEVEMENTS_ATLAS_CELL_PX = 64
 local ACHIEVEMENTS_ATLAS_LOCKED_ROW_OFFSET = 3
 
-local URL_GITHUB_REPO = "https://github.com/GamesDevProjects/OpenChaos"
+local URL_GITHUB_REPO = "https://github.com/GamesDevProjects/UrbanChaos-BW"
 local URL_YOUTUBE = "https://www.youtube.com/@basovav"
 local URL_BOOSTY = "https://boosty.to/gamesdev"
 local URL_BASOV_WORKS = "https://works.basov.link"
@@ -2567,7 +2567,7 @@ return {
   id = "urban-chaos-bw",
   title = "URBAN CHAOS",
   window_title = "Urban Chaos: Basov Works",
-  version = "1.0.2-gd.19",
+  version = "1.0.2-gd.20",
 
   detect_lang = function()
     return detect_launcher_lang()
@@ -2581,7 +2581,7 @@ return {
   autostart_option = false,
 
   update = {
-    repo = "GamesDevProjects/OpenChaos",
+    repo = "GamesDevProjects/UrbanChaos-BW",
     asset = {
       windows = "OpenChaos-v*-windows-x64.zip",
     },
