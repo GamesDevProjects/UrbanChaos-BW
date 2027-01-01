@@ -849,6 +849,40 @@ SLONG person_get_in_car(Thing* p_thing, SLONG* door)
     return UC_FALSE;
 }
 
+// Fresh physical press edge for INPUT_MASK_ACTION (set in get_hardware_input()
+// from sticky press_pending on an active control path, consumed once per tick
+// in process_hardware_level_input_for_player()).
+static bool g_action_fresh_press = false;
+
+// Short arrest-only input buffer (4 ticks @ 20 Hz design rate = 200 ms).
+// Armed on a fresh Use/Action press that did not trigger an interaction when
+// Darci/Cop is mid-slide (SUB_STATE_RUNNING_SKID_STOP) or near a falling/KO'd
+// enemy; retries ONLY find_arrestee() -> set_person_arrest() on subsequent
+// arrest-eligible ticks.
+static constexpr int ARREST_BUFFER_TICKS = 4;
+// Search radius (world units, ~1 map tile) for detecting a nearby falling/KO'd
+// person when deciding whether to arm the arrest-only buffer.
+static constexpr SLONG ARREST_BUFFER_NEARBY_RADIUS = 256;
+static int g_arrest_buffer_ticks = 0;
+static Thing* g_last_arrest_player_person = nullptr;
+static SLONG g_last_arrest_game_turn = -1;
+
+static inline bool is_person_arrest_officer(const Thing* p_thing)
+{
+    return p_thing && p_thing->Genus.Person
+        && (p_thing->Genus.Person->PersonType == PERSON_DARCI
+            || p_thing->Genus.Person->PersonType == PERSON_COP);
+}
+
+static inline bool is_person_slide_standup(const Thing* p_thing)
+{
+    return p_thing
+        && p_thing->State == STATE_MOVEING
+        && p_thing->SubState == SUB_STATE_RUNNING_SKID_STOP
+        && p_thing->Draw.Tweened
+        && p_thing->Draw.Tweened->CurrentAnim == ANIM_SLIDER_END;
+}
+
 // Context-sensitive action handler for the ACTION button.
 // Priority order: exit vehicle → arrest → climb down ladder → enter vehicle →
 //   pick up hook → press switch → arrest (2nd pass) → pick up special → EWAY magic
@@ -1016,6 +1050,14 @@ ULONG do_an_action(Thing* p_thing, ULONG input)
                         return (INPUT_MASK_ACTION);
                 }
             }
+    } else if (is_person_slide_standup(p_thing)) {
+        // Arrest-only during the slide-tackle stand-up animation (ANIM_SLIDER_END):
+        // never permit vehicles, ladders, switches, or pickups while standing up.
+        UWORD index;
+        if (is_person_arrest_officer(p_thing) && (index = find_arrestee(p_thing))) {
+            set_person_arrest(p_thing, index);
+            return INPUT_MASK_ACTION;
+        }
     }
 
     //
@@ -1565,6 +1607,10 @@ void init_user_interface(void)
     USER_INTERFACE = 0;
     // Default UC_FALSE: radar rotation follows the camera, not Darci's facing.
     PANEL_scanner_poo = ENV_get_value_number("scanner_follows", UC_FALSE, "Game");
+    g_action_fresh_press = false;
+    g_arrest_buffer_ticks = 0;
+    g_last_arrest_player_person = nullptr;
+    g_last_arrest_game_turn = -1;
 }
 
 // Maximum turn speed per frame when rotating (controls animation frame advance rate).
@@ -1976,6 +2022,9 @@ SLONG player_turn_left_right_analogue(Thing* p_thing, SLONG input)
         // apply_button_input which also includes STATE_GUN as a walk_back
         // entry point. STATE_HIT_RECOIL covered for symmetry with that
         // handler's set_person_running default.
+        // Intentional: STATE_MOVEING deliberately does NOT exclude
+        // SUB_STATE_RUNNING_SKID_STOP so Move Backward (S / rear stick) can
+        // cancel a slide tackle into walk-back.
         if ((p_thing->State == STATE_IDLE
                 || p_thing->State == STATE_MOVEING
                 || p_thing->State == STATE_GUN
@@ -2992,6 +3041,8 @@ ULONG apply_button_input(Thing* p_player, Thing* p_person, ULONG input)
     // only PROBED (with INPUT_MASK_JUMP) to confirm the character is in a
     // jump-capable state (the same gating the old ✕ roll relied on); the flip is
     // then triggered directly. No jump is ever dispatched.
+    // Intentional: this probe also permits cancelling SUB_STATE_RUNNING_SKID_STOP
+    // (a slide tackle) directly into a side-roll.
     if (g_l2_roll_request && should_i_jump(p_person)) {
         ULONG probe_used;
         const SLONG probe = find_best_action_from_tree(
@@ -3821,8 +3872,17 @@ ULONG apply_button_input_fight(Thing* p_player, Thing* p_person, ULONG input)
 
     if (pl->Pressed & INPUT_MASK_ACTION) {
         extern UWORD find_arrestee(Thing * p_person);
-        if (p_person->SubState != SUB_STATE_GRAPPLE_HELD && p_person->SubState != SUB_STATE_GRAPPLE_HOLD)
-            if (p_person->State == STATE_IDLE || p_person->State == STATE_FIGHTING || p_person->SubState == SUB_STATE_RUN_STOP) {
+        if (p_person->SubState != SUB_STATE_GRAPPLE_HELD && p_person->SubState != SUB_STATE_GRAPPLE_HOLD) {
+            if (is_person_slide_standup(p_person)) {
+                // Arrest-only during slide stand-up (ANIM_SLIDER_END): do not
+                // allow item pickup or target switching while standing up.
+                UWORD index;
+                if (is_person_arrest_officer(p_person) && (index = find_arrestee(p_person))) {
+                    set_person_arrest(p_person, index);
+                    pl->DoneSomething = UC_TRUE;
+                    return INPUT_MASK_ACTION;
+                }
+            } else if (p_person->State == STATE_IDLE || p_person->State == STATE_FIGHTING || p_person->SubState == SUB_STATE_RUN_STOP) {
                 UWORD index;
 
                 if ((p_person->Genus.Person->PersonType == PERSON_DARCI || p_person->Genus.Person->PersonType == PERSON_COP) && (index = find_arrestee(p_person))) {
@@ -3867,6 +3927,7 @@ ULONG apply_button_input_fight(Thing* p_player, Thing* p_person, ULONG input)
                 pl->DoneSomething = UC_TRUE;
                 return INPUT_MASK_ACTION;
             }
+        }
     }
 
     if (p_person->State == STATE_IDLE || p_person->SubState == SUB_STATE_STEP_FORWARD) {
@@ -4229,6 +4290,20 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
 // Pass INPUT_TYPE_KEY | INPUT_TYPE_JOY for full input; add INPUT_TYPE_GONEDOWN for edge-only.
 ULONG get_hardware_input(UWORD type)
 {
+    // Read and unconditionally drain sticky press_pending for all three
+    // Use/Action control paths every tick — even when input_debug is active,
+    // gameplay input is disabled, or another control scheme/device is active —
+    // so stale presses never leak across menus, cutscenes, debug overlays, or
+    // scheme/device switches. Read all three before consuming so identical
+    // Classic/Modern bindings cannot consume each other's pending flag.
+    const bool pad_use_pending = input_btn_press_pending(ACT_FOOT_USE_GBTN);
+    const bool cls_action_pending = KEYBINDS_classic_press_pending(KB_CLS_ACTION);
+    const bool mod_use_pending = KEYBINDS_modern_press_pending(KB_MOD_FOOT_USE);
+    input_btn_consume(ACT_FOOT_USE_GBTN);
+    KEYBINDS_classic_consume(KB_CLS_ACTION);
+    KEYBINDS_modern_consume(KB_MOD_FOOT_USE);
+    g_action_fresh_press = false;
+
     // Modal input debug panel consumes all input — return no-input so
     // do_packets (called from process_things) doesn't drive the player
     // character while the panel is open.
@@ -4562,8 +4637,12 @@ ULONG get_hardware_input(UWORD type)
                 // Square / X — USE (the interaction multitool: get-in-or-out of
                 // car, pick up, search, arrest, levers, ...). Fires both on foot
                 // and while driving (the get-out-of-car flow consumes it).
-                if (input_btn_held(ACT_FOOT_USE_GBTN)) {
+                // Latch via held || press_pending so quick taps between 20 Hz
+                // physics ticks are never dropped.
+                if (input_btn_held(ACT_FOOT_USE_GBTN) || pad_use_pending) {
                     input |= INPUT_MASK_ACTION;
+                    if (pad_use_pending)
+                        g_action_fresh_press = true;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
@@ -4620,6 +4699,7 @@ ULONG get_hardware_input(UWORD type)
 
                         // Suppress normal button input while cheat combo is active.
                         input &= ~INPUT_MASK_ALL_BUTTONS;
+                        g_action_fresh_press = false;
                     } else {
                         bCheatLastFrame = false;
                     }
@@ -4667,8 +4747,11 @@ ULONG get_hardware_input(UWORD type)
                     input |= INPUT_MASK_PUNCH;
                 if (KEYBINDS_classic_held(KB_CLS_KICK))
                     input |= INPUT_MASK_KICK;
-                if (KEYBINDS_classic_held(KB_CLS_ACTION))
+                if (KEYBINDS_classic_held(KB_CLS_ACTION) || cls_action_pending) {
                     input |= INPUT_MASK_ACTION;
+                    if (cls_action_pending)
+                        g_action_fresh_press = true;
+                }
                 if (KEYBINDS_classic_held(KB_CLS_JUMP))
                     input |= INPUT_MASK_JUMP;
                 if (KEYBINDS_classic_held(KB_CLS_INVENTORY))
@@ -4858,8 +4941,13 @@ ULONG get_hardware_input(UWORD type)
                 input |= INPUT_MASK_KICK;
 
             // Use / Interact (default F), Sprint (default L-Shift), Stealth (default C).
-            if (KEYBINDS_modern_held(KB_MOD_FOOT_USE))
+            // Latch Use via held || press_pending so quick taps between 20 Hz
+            // physics ticks are never dropped.
+            if (KEYBINDS_modern_held(KB_MOD_FOOT_USE) || mod_use_pending) {
                 input |= INPUT_MASK_ACTION;
+                if (mod_use_pending)
+                    g_action_fresh_press = true;
+            }
             if (KEYBINDS_modern_held(KB_MOD_FOOT_SPRINT))
                 input |= INPUT_MASK_SPRINT;
             if (KEYBINDS_modern_held(KB_MOD_FOOT_STEALTH))
@@ -5132,6 +5220,144 @@ SLONG can_darci_change_weapon(Thing* p_person)
     return UC_FALSE;
 }
 
+// Returns true if p_found is an unarrested person currently falling or knocked
+// down (about to become or already arrestable via find_arrestee).
+static bool is_falling_or_ko_arrest_candidate(const Thing* p_found)
+{
+    if (!p_found || !p_found->Genus.Person)
+        return false;
+    const Person* per = p_found->Genus.Person;
+    if (per->Flags & FLAG_PERSON_ARRESTED)
+        return false;
+    if ((per->Flags2 & FLAG2_PERSON_INVULNERABLE) && per->pcom_ai != PCOM_AI_FIGHT_TEST)
+        return false;
+    if (p_found->State == STATE_DYING) {
+        switch (p_found->SubState) {
+        case SUB_STATE_DYING_INITIAL_ANI:
+        case SUB_STATE_DYING_FINAL_ANI:
+        case SUB_STATE_DYING_PRONE:
+        case SUB_STATE_DYING_KNOCK_DOWN:
+        case SUB_STATE_DYING_KNOCK_DOWN_WAIT:
+            return true;
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+// Returns true if any falling/KO'd arrest candidate is within
+// ARREST_BUFFER_NEARBY_RADIUS world units of p_person.
+static bool has_nearby_falling_or_ko_person(Thing* p_person)
+{
+    constexpr SLONG ARREST_BUFFER_MAX_SCAN = 16;
+    THING_INDEX found[ARREST_BUFFER_MAX_SCAN];
+    const SLONG count = THING_find_sphere(
+        p_person->WorldPos.X >> 8,
+        p_person->WorldPos.Y >> 8,
+        p_person->WorldPos.Z >> 8,
+        ARREST_BUFFER_NEARBY_RADIUS,
+        found,
+        ARREST_BUFFER_MAX_SCAN,
+        1 << CLASS_PERSON);
+
+    for (SLONG i = 0; i < count; i++) {
+        Thing* p_found = TO_THING(found[i]);
+        if (p_found == p_person)
+            continue;
+        if (is_falling_or_ko_arrest_candidate(p_found))
+            return true;
+    }
+    return false;
+}
+
+// Returns true if p_person is currently in a state where the arrest-only
+// buffer may fire find_arrestee() -> set_person_arrest().
+static bool is_person_arrest_eligible(Thing* p_person)
+{
+    if (!is_person_arrest_officer(p_person))
+        return false;
+    const Person* per = p_person->Genus.Person;
+    if (per->Flags & (FLAG_PERSON_DRIVING | FLAG_PERSON_GRAPPLING))
+        return false;
+    if (p_person->SubState == SUB_STATE_IDLE_CROUTCH_ARREST
+        || p_person->SubState == SUB_STATE_GRAPPLE_HELD
+        || p_person->SubState == SUB_STATE_GRAPPLE_HOLD
+        || is_person_crouching(p_person)
+        || oc_combat_busy(p_person->SubState)) {
+        return false;
+    }
+    if (is_person_slide_standup(p_person))
+        return true;
+    return p_person->State == STATE_IDLE
+        || p_person->State == STATE_FIGHTING
+        || p_person->SubState == SUB_STATE_RUN_STOP
+        || (p_person->State == STATE_GUN && p_person->SubState == SUB_STATE_AIM_GUN);
+}
+
+// Returns true if the arrest-only buffer must be cleared immediately (arrest
+// already active, vehicle/jump/combat/aim/roll/crouch action, or deliberate
+// movement away).
+static bool should_clear_arrest_buffer(
+    Thing* p_person, ULONG raw_input, ULONG pressed, bool in_first_person, bool roll_requested)
+{
+    if (!is_person_arrest_officer(p_person))
+        return true;
+    if (in_first_person || g_zoom_active || roll_requested)
+        return true;
+
+    const Person* per = p_person->Genus.Person;
+    if (per->Flags & (FLAG_PERSON_DRIVING | FLAG_PERSON_GRAPPLING | FLAG_PERSON_REQUEST_PUNCH | FLAG_PERSON_REQUEST_KICK | FLAG_PERSON_REQUEST_JUMP))
+        return true;
+
+    if (p_person->SubState == SUB_STATE_IDLE_CROUTCH_ARREST
+        || p_person->SubState == SUB_STATE_ENTERING_VEHICLE
+        || p_person->SubState == SUB_STATE_INSIDE_VEHICLE
+        || p_person->SubState == SUB_STATE_EXITING_VEHICLE
+        || p_person->SubState == SUB_STATE_FLIPING
+        || p_person->SubState == SUB_STATE_BLOCK
+        || p_person->SubState == SUB_STATE_STEP_FORWARD
+        || is_person_crouching(p_person)
+        || is_person_ko(p_person)
+        || oc_combat_busy(p_person->SubState)) {
+        return true;
+    }
+
+    switch (p_person->State) {
+    case STATE_IDLE:
+    case STATE_FIGHTING:
+        break;
+    case STATE_GUN:
+        if (p_person->SubState != SUB_STATE_AIM_GUN)
+            return true;
+        break;
+    case STATE_MOVEING:
+        if (p_person->SubState != SUB_STATE_RUNNING_SKID_STOP
+            && p_person->SubState != SUB_STATE_RUN_STOP) {
+            return true;
+        }
+        break;
+    default:
+        // Jumping, falling, driving, searching, carrying, hugging wall,
+        // climbing, dangling, grappling, canning/pickup, dying, dead, etc.
+        return true;
+    }
+
+    const bool is_sliding = (p_person->State == STATE_MOVEING
+        && p_person->SubState == SUB_STATE_RUNNING_SKID_STOP);
+
+    // Any fresh jump/combat/stealth press cancels immediately (even during a
+    // slide). Outside a slide, held jump/combat/stealth also cancels; while
+    // sliding we ignore held KICK so lingering finger pressure from the
+    // slide-trigger kick doesn't cancel a fresh arrest tap.
+    if (pressed & (INPUT_MASK_JUMP | INPUT_MASK_PUNCH | INPUT_MASK_KICK | INPUT_MASK_STEALTH))
+        return true;
+    if (!is_sliding && (raw_input & (INPUT_MASK_JUMP | INPUT_MASK_PUNCH | INPUT_MASK_KICK | INPUT_MASK_STEALTH)))
+        return true;
+
+    return false;
+}
+
 // uc_orig: process_hardware_level_input_for_player (fallen/Source/interfac.cpp)
 // Per-frame entry point for player input. Reads the packet for this player, handles camera
 // switching, applies InputDone masking, and dispatches to the appropriate input handler
@@ -5146,6 +5372,8 @@ void process_hardware_level_input_for_player(Thing* p_player)
     // the panel stays modal (no first-person aim, no camera switching,
     // no inventory / weapon hotkeys process from this dispatcher).
     if (input_debug_is_active()) {
+        g_action_fresh_press = false;
+        g_arrest_buffer_ticks = 0;
         if (p_player && p_player->Genus.Player) {
             Thing* p_person = p_player->Genus.Player->PlayerPerson;
             if (p_person && p_person->Genus.Person) {
@@ -5157,6 +5385,9 @@ void process_hardware_level_input_for_player(Thing* p_player)
         return;
     }
 
+    const bool fresh_action_press = g_action_fresh_press;
+    g_action_fresh_press = false;
+
     SLONG i;
 
     ULONG input;
@@ -5166,6 +5397,17 @@ void process_hardware_level_input_for_player(Thing* p_player)
 
     Thing* p_person;
     p_person = p_player->Genus.Player->PlayerPerson;
+
+    // Clear any lingering arrest buffer if the player entity changed or
+    // GAME_TURN jumped non-consecutively (e.g. mission reload / quicksave load).
+    if (p_person != g_last_arrest_player_person
+        || (g_last_arrest_game_turn >= 0
+            && GAME_TURN != g_last_arrest_game_turn
+            && GAME_TURN != g_last_arrest_game_turn + 1)) {
+        g_arrest_buffer_ticks = 0;
+    }
+    g_last_arrest_player_person = p_person;
+    g_last_arrest_game_turn = GAME_TURN;
 
     input = PACKET_DATA(p_player->Genus.Player->PlayerID);
 
@@ -5258,15 +5500,18 @@ void process_hardware_level_input_for_player(Thing* p_player)
     }
 
     SLONG no_control = UC_FALSE;
+    bool input_suppressed = false;
 
     if (EWAY_stop_player_moving()) {
         // Mid-cutscene: suppress all player input and reset map-leave timer.
         input = 0;
         form_left_map = 15;
+        input_suppressed = true;
     }
 
     if (form_leave_map) {
         input = 0;
+        input_suppressed = true;
     }
 
     if (draw_map_screen) {
@@ -5276,26 +5521,47 @@ void process_hardware_level_input_for_player(Thing* p_player)
         }
 
         input = 0;
+        input_suppressed = true;
     }
 
     if (form_left_map) {
         input = 0;
         form_left_map -= 1;
+        input_suppressed = true;
+    }
+
+    // Genuine fresh physical ACTION press that survived cutscene/menu gates:
+    // if the player released and re-pressed ACTION within a single 50 ms
+    // physics tick, ThisInput & ~LastInput would be 0 and InputDone would mask
+    // the bit. Restore both strictly on physical press_pending edges (never
+    // key repeat) so rapid taps register without double-triggering holds.
+    const bool valid_fresh_action_press = fresh_action_press && ((input & INPUT_MASK_ACTION) != 0);
+    if (valid_fresh_action_press) {
+        pl->Pressed |= INPUT_MASK_ACTION;
+        pl->DoneSomething = UC_FALSE;
     }
 
     // InputDone: bitmask of buttons that were already processed in a previous frame and are
     // still held. Clear bits that have been released, then mask them out of this frame's input.
     p_player->Genus.Player->InputDone &= (input & 0x3ffff);
+    if (valid_fresh_action_press) {
+        p_player->Genus.Player->InputDone &= ~INPUT_MASK_ACTION;
+    }
     p_player->Genus.Player->Input = input;
 
     input &= ~(p_player->Genus.Player->InputDone);
+
+    const bool roll_requested = (g_l2_roll_request != 0);
+    bool in_first_person = false;
+    bool fight_mode = false;
 
     if (!no_control) {
         // Weapon switching (keyboard 1-4 + Tab melee, MMB disarm, mouse wheel
         // scroll, gamepad D-pad / R3) is handled centrally in
         // game_tick.cpp::process_controls — not here.
 
-        if (!apply_button_input_first_person(p_player, p_person, input, &processed)) {
+        in_first_person = (apply_button_input_first_person(p_player, p_person, input, &processed) != 0);
+        if (!in_first_person) {
 
             if (p_person->Genus.Person->Flags & FLAG_PERSON_DRIVING) {
                 ASSERT(p_person->Genus.Person->InCar);
@@ -5319,13 +5585,51 @@ void process_hardware_level_input_for_player(Thing* p_player)
             {
                 // Main input dispatcher: fight mode vs normal run mode.
                 // pre_process_input() can remap buttons between modes (currently pass-through).
-                if (p_person->Genus.Person->Mode == PERSON_MODE_FIGHT) {
+                fight_mode = (p_person->Genus.Person->Mode == PERSON_MODE_FIGHT);
+                if (fight_mode) {
                     input = pre_process_input(PERSON_MODE_FIGHT, input);
                     processed = apply_button_input_fight(p_player, p_person, input);
                 } else {
                     input = pre_process_input(PERSON_MODE_RUN, input);
                     processed = apply_button_input(p_player, p_person, input);
                 }
+            }
+        }
+    }
+
+    // Short arrest-only input buffer: retries ONLY find_arrestee() ->
+    // set_person_arrest() for up to ARREST_BUFFER_TICKS (~200 ms) after a
+    // fresh ACTION press while sliding or near a falling/KO'd enemy.
+    if (no_control || input_suppressed
+        || should_clear_arrest_buffer(p_person, pl->Input, pl->Pressed, in_first_person, roll_requested)) {
+        g_arrest_buffer_ticks = 0;
+    } else if (valid_fresh_action_press) {
+        // In normal mode, any non-zero processed INPUT_MASK_ACTION bit means
+        // do_an_action() already consumed the press (car, switch, pickup, etc.).
+        // In fight mode, arrest and item pickup already cleared the buffer via
+        // should_clear_arrest_buffer (SUB_STATE_IDLE_CROUTCH_ARREST / STATE_CANNING);
+        // target switching does not prevent arming when an enemy is falling nearby.
+        const bool consumed_by_interaction = fight_mode
+            ? (p_person->Genus.Person->Mode != PERSON_MODE_FIGHT)
+            : ((processed & INPUT_MASK_ACTION) != 0);
+        if (!consumed_by_interaction
+            && (p_person->SubState == SUB_STATE_RUNNING_SKID_STOP
+                || has_nearby_falling_or_ko_person(p_person))) {
+            g_arrest_buffer_ticks = ARREST_BUFFER_TICKS;
+        } else {
+            g_arrest_buffer_ticks = 0;
+        }
+    } else if (g_arrest_buffer_ticks > 0) {
+        --g_arrest_buffer_ticks;
+        if (is_person_arrest_eligible(p_person)) {
+            const UWORD arrestee_index = find_arrestee(p_person);
+            if (arrestee_index) {
+                set_person_arrest(p_person, arrestee_index);
+                g_arrest_buffer_ticks = 0;
+                if (fight_mode) {
+                    pl->DoneSomething = UC_TRUE;
+                }
+                processed |= INPUT_MASK_ACTION;
             }
         }
     }
