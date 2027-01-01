@@ -18,6 +18,7 @@
 #include "engine/platform/sdl3_bridge.h"
 #include "feature_flags.h"
 #include "game/game_globals.h"
+#include "localization/localization.h"
 #include "ui/hud/panel_globals.h"
 
 #include <algorithm>
@@ -421,7 +422,7 @@ void SETTINGS_save_display_restart_settings(
 
 void SETTINGS_save_language_setting(const char* mod_folder)
 {
-    OC_CONFIG_set_string("localization", "mod", mod_folder ? mod_folder : "");
+    LOC_save_single_mod(mod_folder);
 }
 
 void SETTINGS_request_restart(void)

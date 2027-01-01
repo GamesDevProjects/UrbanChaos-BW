@@ -18,7 +18,7 @@
 #include "engine/audio/mfx.h" // MFX_play_stereo, MFX_REPLACE
 #include "engine/graphics/text/menufont.h" // MENUFONT_Dimensions
 #include "engine/input/input_frame.h" // input_key_just_pressed
-#include "engine/io/oc_config.h" // OC_CONFIG_get_string, OC_CONFIG_set_string
+#include "engine/io/oc_config.h" // OC_CONFIG_get_string
 #include "game/action_map/act_menu.h" // ACT_MENU_CONFIRM_*_KKEY, ACT_MENU_CANCEL_KKEY
 #include "game/input_actions.h" // INPUT_MASK_LEFT, INPUT_MASK_RIGHT, INPUT_MASK_CANCEL
 #include "ui/frontend/frontend.h" // OT_*, BIG_FONT_SCALE, FE_CONFIG_LANGUAGE*, FRONTEND_*
@@ -78,9 +78,12 @@ static std::string language_label(int lang_idx)
     return choice_label(lang_idx - 1);
 }
 
-// Choice matching the currently running language (0 = English, 1..mods = mod).
+// Choice matching the currently running language (0 = English, 1..mods = mod),
+// or -1 when text and voice are configured separately (split localization).
 static int active_choice(int mods)
 {
+    if (LOC_is_custom_split())
+        return -1;
     const char* active = LOC_active_mod();
     if (!active || !active[0])
         return 0;
@@ -207,7 +210,7 @@ static void populate_confirm_screen(void)
 static void save_choice(int lang_idx)
 {
     const char* value = (lang_idx > 0 && lang_idx <= LOC_mod_count()) ? LOC_mod_name(lang_idx - 1) : "";
-    OC_CONFIG_set_string(LOC_CONFIG_SECTION, LOC_CONFIG_KEY, value);
+    LOC_save_single_mod(value);
 }
 
 void LOC_language_menu_add(void)

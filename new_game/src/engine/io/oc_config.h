@@ -52,4 +52,8 @@ void OC_CONFIG_set_float(const char* section, const char* key, float value);
 // Write a string value and immediately flush to disk.
 void OC_CONFIG_set_string(const char* section, const char* key, const char* value);
 
+// Remove a key from a section if present and immediately flush to disk.
+// Returns true if the key was removed, false if the section or key was absent.
+bool OC_CONFIG_remove_key(const char* section, const char* key);
+
 #endif // ENGINE_IO_OC_CONFIG_H

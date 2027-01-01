@@ -125,11 +125,15 @@ Controls texture source priority. Levels normally ship a bundled `.txc` texture 
 
 ## localization
 
-The localization mod the game runs with. It is only read in a build with the compile-time feature flag `ext_localization_mods` on (see [FEATURE_FLAGS.md](FEATURE_FLAGS.md)); otherwise the key has no effect. How mods work: [docs/topics/localization_mods.md](docs/topics/localization_mods.md).
+The localization mod(s) the game runs with. These keys are only read in a build with the compile-time feature flag `ext_localization_mods` on (see [FEATURE_FLAGS.md](FEATURE_FLAGS.md)); otherwise they have no effect. How mods work: [docs/topics/localization_mods.md](docs/topics/localization_mods.md).
 
 | Key | Type | Default | What it does | In menu? |
 |-----|------|---------|--------------|----------|
-| `mod` | string | `""` | Folder name of the mod, under `localizations/` in the user data folder or the install folder. Empty or absent means English. A name that doesn't exist also means English, with one line in `stderr`. Applies after a restart. | Yes (Options → Language) |
+| `mod` | string | `""` | Unified folder name of the localization mod (used for both text and voice unless overridden by `text_mod` / `voice_mod`), under `localizations/` in the user data folder or the install folder. Empty or absent means English. A name that doesn't exist also means English, with one line in `stderr`. Applies after a restart. | Yes (Settings → Game → Language) |
+| `text_mod` | string | *(inherits `mod`)* | Optional override for text tables (`strings.tsv`) and fonts (`font2d` / `menufont`). When absent, falls back to `localization.mod`. An explicit `""` selects English text even if `mod` is non-empty. Applies after a restart. | Config / Launcher (`Custom` in menu) |
+| `voice_mod` | string | *(inherits `mod`)* | Optional override for the `voice/` audio and video overlay. When absent, falls back to `localization.mod`. An explicit `""` selects English voice even if `mod` is non-empty. Applies after a restart. | Config / Launcher (`Custom` in menu) |
+
+When `text_mod` and `voice_mod` resolve to different sources (for example English text + a voiced mod, or two different mods), `Settings → Game → Language` displays `Custom` as the active unchanged row; leaving it on `Custom` preserves the split untouched, while choosing `English` or any mod and confirming **Apply & Restart** writes `localization.mod` and removes `localization.text_mod` and `localization.voice_mod`.
 
 ---
 

@@ -16,9 +16,11 @@
 // Every log line of the module starts with this.
 #define LOC_LOG_PREFIX "localization: "
 
-// Config location of the chosen mod's folder name.
+// Config location of the chosen mod's folder name and optional split overrides.
 #define LOC_CONFIG_SECTION "localization"
 #define LOC_CONFIG_KEY "mod"
+#define LOC_CONFIG_TEXT_KEY "text_mod"
+#define LOC_CONFIG_VOICE_KEY "voice_mod"
 
 // UTF-8 byte order mark some editors write at the start of a text file.
 inline constexpr char LOC_UTF8_BOM[] = "\xEF\xBB\xBF";

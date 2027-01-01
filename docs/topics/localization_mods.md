@@ -73,14 +73,12 @@ folder above, and the game's install folder.
 
 Other keys are ignored. File names are single path components, relative to the mod folder.
 
-## The Language menu
+## The Language menu and split text/voice config
 
-Main menu, Options, Language: a dedicated screen listing `English` (always first) and every discovered mod, sorted by
-folder name, with the currently running language marked in brackets (e.g. `[English]`). When more than 6 languages are
-available the list splits into pages of 5 entries, navigable with Left/Right or the `Page X / Y` button.
-
-Selecting a language different from the active one opens a confirmation screen (`Restart to apply`) with **Apply and
-restart** and **Cancel**. Confirming writes the choice to `OpenChaos.config.json` and restarts the game cleanly:
+Main menu, Options (Game tab), Language lets you pick `English` or any discovered mod, sorted by folder name. (In builds
+without `ext_settings_menu`, the legacy Options → Language submenu shows a paginated list with the running language in
+brackets.) Selecting a different language and confirming **Apply & Restart** writes the unified choice to
+`OpenChaos.config.json` and restarts the game cleanly:
 
 ```json
 "localization": { "mod": "mymod" }
@@ -89,7 +87,24 @@ restart** and **Cancel**. Confirming writes the choice to `OpenChaos.config.json
 Nothing switches live; English stores an empty string. Editing the file by hand works too, while the game is closed. A
 stored mod that no longer exists means English, with one line in `stderr` and no dialog.
 
-A `display_name` is drawn with the running mod's menu font, the only one loaded. If that font cannot draw it (always the
+### Split text and voice (`text_mod` / `voice_mod`)
+
+Text/fonts and voice overlays can also be configured independently in `OpenChaos.config.json`:
+
+```json
+"localization": {
+  "text_mod": "russian",
+  "voice_mod": ""
+}
+```
+
+- When `text_mod` or `voice_mod` is **absent**, it inherits `localization.mod`.
+- When `text_mod` or `voice_mod` is **explicitly `""`**, it selects English for that channel regardless of `localization.mod`.
+- Text/fonts (`strings.tsv`, `font2d`, `menufont`) load from `text_mod`, while the `voice/` media overlay (and extra-mission voice counting via `LOC_active_voice_mod()`) loads independently from `voice_mod`.
+- When the resolved text source and resolved voice source differ (e.g. English text + Russian voice, Russian text + English voice, or two different mods), `Settings → Game → Language` displays `Custom` as the active unchanged value with the hint *"Text and voice are set separately. Changing overwrites both on restart."* Leaving it on `Custom` preserves the split untouched (including when saving other settings); picking `English` or any mod and confirming **Apply & Restart** writes `localization.mod` and removes both `localization.text_mod` and `localization.voice_mod`.
+- A text-only mod (`"voice": false`) selected via unified `localization.mod` is **not** treated as `Custom`, because both channels resolve to the same mod target.
+
+A `display_name` is drawn with the running mod's font, the only one loaded. If that font cannot draw it (always the
 case for a Cyrillic name while the game runs in English), the row shows the folder name instead, so **give the folder a
 readable ASCII name**, such as `russian`. The name shows properly once that mod is running.
 

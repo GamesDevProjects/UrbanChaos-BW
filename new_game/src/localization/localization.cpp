@@ -5,7 +5,7 @@
 
 #include "feature_flags.h"
 #include "engine/io/file.h" // FileExists
-#include "engine/io/oc_config.h" // OC_CONFIG_get_string
+#include "engine/io/oc_config.h" // OC_CONFIG_get_string, OC_CONFIG_set_string, OC_CONFIG_remove_key
 #include "assets/xlat_str.h" // X_* ids, MAX_STRINGS, MAX_STRING_SPACE, XCTL_*
 #include "assets/xlat_str_globals.h" // xlat_set, xlat_ptr, xlat_upto, xlat_buffer
 #include "missions/eway_globals.h" // EWAY_mess_buffer_upto, EWAY_MESS_BUFFER_SIZE, talk_thing, EWAY_conv_talk
@@ -125,6 +125,8 @@ static bool s_active = false;
 static std::string s_active_name;
 static LocTable s_table;
 static std::string s_voice_dir; // empty: no media overlay, nothing is probed
+static std::string s_active_voice_name; // empty: English voice (no media overlay loaded)
+static bool s_custom_split = false;
 
 static bool s_pool_overflow_logged = false;
 static bool s_group_logged[LOC_LANG_GROUP_COUNT] = {};
@@ -144,60 +146,107 @@ enum LocOwnUse {
 // literals.
 static std::unordered_map<const char*, std::string> s_own_cache[LOC_OWN_USE_COUNT];
 
+// Resolves a configured mod folder name ("" = English). Prints one diagnostic
+// line to stderr and returns nullptr when invalid or missing.
+static const LocModInfo* loc_resolve_mod(const std::string& name, const char* role)
+{
+    if (name.empty())
+        return nullptr;
+
+    const char* why = nullptr;
+    if (!LOC_check_name(name, &why)) {
+        if (role)
+            fprintf(stderr, LOC_LOG_PREFIX "%s mod name '%s' rejected (%s), using English\n", role, name.c_str(), why);
+        else
+            fprintf(stderr, LOC_LOG_PREFIX "mod name '%s' rejected (%s), using English\n", name.c_str(), why);
+        return nullptr;
+    }
+
+    for (const LocModInfo& m : LOC_discover()) {
+        if (LOC_same_name(m.name, name))
+            return &m;
+    }
+
+    // A folder that discovery skipped has already printed its reason.
+    if (!LOC_discovery_skipped(name)) {
+        if (role)
+            fprintf(stderr, LOC_LOG_PREFIX "%s mod '%s' not found in localizations/, using English\n", role, name.c_str());
+        else
+            fprintf(stderr, LOC_LOG_PREFIX "mod '%s' not found in localizations/, using English\n", name.c_str());
+    }
+    return nullptr;
+}
+
 void LOC_startup(void)
 {
     if (!g_feature_flags.ext_localization_mods || s_started)
         return;
     s_started = true;
 
-    const std::string config_value = OC_CONFIG_get_string(LOC_CONFIG_SECTION, LOC_CONFIG_KEY, "");
-    const std::string name(LOC_trim(config_value));
-    if (name.empty())
-        return; // no mod selected: English
+    s_active = false;
+    s_active_name.clear();
+    s_voice_dir.clear();
+    s_active_voice_name.clear();
+    s_custom_split = false;
 
-    const char* why;
-    if (!LOC_check_name(name, &why)) {
-        fprintf(stderr, LOC_LOG_PREFIX "mod name '%s' rejected (%s), using English\n", name.c_str(), why);
-        return;
-    }
+    const std::string legacy_value = OC_CONFIG_get_string(LOC_CONFIG_SECTION, LOC_CONFIG_KEY, "");
+    const std::string legacy(LOC_trim(legacy_value));
+    const std::string text_value = OC_CONFIG_get_string(LOC_CONFIG_SECTION, LOC_CONFIG_TEXT_KEY, legacy.c_str());
+    const std::string raw_text(LOC_trim(text_value));
+    const std::string voice_value = OC_CONFIG_get_string(LOC_CONFIG_SECTION, LOC_CONFIG_VOICE_KEY, legacy.c_str());
+    const std::string raw_voice(LOC_trim(voice_value));
 
-    const LocModInfo* mod = nullptr;
-    for (const LocModInfo& m : LOC_discover()) {
-        if (LOC_same_name(m.name, name)) {
-            mod = &m;
-            break;
+    const bool same_requested = LOC_same_name(raw_text, raw_voice);
+    const LocModInfo* text_mod = loc_resolve_mod(raw_text, same_requested ? nullptr : "text");
+    const LocModInfo* voice_mod = same_requested ? text_mod : loc_resolve_mod(raw_voice, "voice");
+
+    bool text_rejected = false;
+    if (text_mod) {
+        std::string error;
+        if (!LOC_load_table(text_mod->dir / LOC_path_from_utf8(text_mod->table_file), *text_mod->codepage, s_table, error)) {
+            s_table.clear();
+            fprintf(stderr, LOC_LOG_PREFIX "'%s' rejected: %s, using English\n", text_mod->name.c_str(), error.c_str());
+            text_rejected = true;
+        } else {
+            s_active = true;
+            s_active_name = text_mod->name;
+            fprintf(stderr, LOC_LOG_PREFIX "%s loaded (%d rows, %s folder)\n", text_mod->name.c_str(), s_table.rows,
+                text_mod->user_folder ? "user" : "install");
+            LOC_load_fonts(*text_mod);
         }
     }
-    if (!mod) {
-        // A folder that discovery skipped has already printed its reason.
-        if (!LOC_discovery_skipped(name))
-            fprintf(stderr, LOC_LOG_PREFIX "mod '%s' not found in localizations/, using English\n", name.c_str());
-        return;
+
+    // When both text and voice point at the same mod and its table was rejected,
+    // reject the whole mod (preserving legacy single-mod behavior).
+    if (same_requested && text_rejected)
+        voice_mod = nullptr;
+
+    const std::string resolved_voice_target = voice_mod ? voice_mod->name : std::string();
+    if (voice_mod) {
+        if (voice_mod->voice) {
+            std::error_code ec;
+            const std::filesystem::path voice = voice_mod->dir / LOC_VOICE_DIR;
+            if (std::filesystem::is_directory(voice, ec)) {
+                s_voice_dir = LOC_path_to_utf8(voice);
+                s_active_voice_name = voice_mod->name;
+                if (!LOC_same_name(s_active_name, s_active_voice_name)) {
+                    fprintf(stderr, LOC_LOG_PREFIX "voice overlay '%s' loaded (%s folder)\n",
+                        voice_mod->name.c_str(), voice_mod->user_folder ? "user" : "install");
+                }
+            } else {
+                fprintf(stderr, LOC_LOG_PREFIX "%s: the manifest enables voice but there is no " LOC_VOICE_DIR " folder\n",
+                    voice_mod->name.c_str());
+            }
+        } else if (!same_requested) {
+            fprintf(stderr, LOC_LOG_PREFIX "voice mod '%s' does not enable voice, using English voice\n",
+                voice_mod->name.c_str());
+        }
     }
 
-    std::string error;
-    if (!LOC_load_table(mod->dir / LOC_path_from_utf8(mod->table_file), *mod->codepage, s_table, error)) {
-        s_table.clear();
-        fprintf(stderr, LOC_LOG_PREFIX "'%s' rejected: %s, using English\n", mod->name.c_str(), error.c_str());
-        return;
-    }
-
-    s_active = true;
-    s_active_name = mod->name;
-    fprintf(stderr, LOC_LOG_PREFIX "%s loaded (%d rows, %s folder)\n", mod->name.c_str(), s_table.rows,
-        mod->user_folder ? "user" : "install");
-
-    LOC_load_fonts(*mod);
-
-    if (mod->voice) {
-        std::error_code ec;
-        const std::filesystem::path voice = mod->dir / LOC_VOICE_DIR;
-        if (std::filesystem::is_directory(voice, ec))
-            s_voice_dir = LOC_path_to_utf8(voice);
-        else
-            fprintf(stderr, LOC_LOG_PREFIX "%s: the manifest enables voice but there is no " LOC_VOICE_DIR " folder\n",
-                mod->name.c_str());
-    }
+    // Compare resolved text target vs resolved voice target (case-insensitive)
+    // so a text-only mod (voice: false) chosen via unified "mod" is NOT
+    // mislabeled Custom, while any split text/voice combination IS Custom.
+    s_custom_split = !LOC_same_name(s_active_name, resolved_voice_target);
 }
 
 char* LOC_media(const char* path)
@@ -675,4 +724,21 @@ const char* LOC_mod_display_name(int index)
 const char* LOC_active_mod(void)
 {
     return s_active_name.c_str();
+}
+
+const char* LOC_active_voice_mod(void)
+{
+    return s_active_voice_name.c_str();
+}
+
+bool LOC_is_custom_split(void)
+{
+    return s_custom_split;
+}
+
+void LOC_save_single_mod(const char* mod_folder)
+{
+    OC_CONFIG_set_string(LOC_CONFIG_SECTION, LOC_CONFIG_KEY, mod_folder ? mod_folder : "");
+    OC_CONFIG_remove_key(LOC_CONFIG_SECTION, LOC_CONFIG_TEXT_KEY);
+    OC_CONFIG_remove_key(LOC_CONFIG_SECTION, LOC_CONFIG_VOICE_KEY);
 }

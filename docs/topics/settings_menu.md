@@ -100,7 +100,7 @@ All Graphics toggles persist immediately and apply live through `AENG_get_detail
 |---|---|---|---|---|
 | Scanner Tracking | `game.scanner_follows` | `bool` (`Camera` / `Character`) | `false` (`Camera`) | Live (`PANEL_scanner_poo`) |
 | Intro Movies | `movie.play_movie` | `bool` (`On` / `Off`) | `true` | Immediate write (used on startup / movie playback) |
-| Language | `localization.mod` | `string` (`""` = `English` or mod folder) | `""` | Restart-staged (Main Menu only; shown only when `ext_localization_mods = true`) |
+| Language | `localization.mod`, `localization.text_mod`, `localization.voice_mod` | `string` (`""` = `English`, mod folder, or `Custom` when split) | `""` | Restart-staged (Main Menu only; shown only when `ext_localization_mods = true`). When `text_mod` and `voice_mod` resolve to different sources, shows `Custom` as the active unchanged row (leaving it on `Custom` preserves the split; choosing `English` or any mod + `Apply & Restart` writes `localization.mod` and removes `text_mod`/`voice_mod`) |
 | About... | — | Sub-view (`Open >`) | — | Opens shared About screen with version, GitHub/Boosty/YouTube links, and source attributions via `SDL_OpenURL()` |
 
 ## Display modes, VSync strategy, and restart-staging flow
@@ -154,7 +154,7 @@ Outside `new_game/src/settings/`, edits are restricted to compact hook and sette
 | Area | Files | Purpose |
 |---|---|---|
 | Build & flag | `new_game/CMakeLists.txt`, `feature_flags.h/.cpp` | Compile `settings_core.cpp`/`settings_ui.cpp`; add `ext_settings_menu`. |
-| Config | `engine/io/oc_config.h/.cpp` | Add `exclusive_fullscreen`, `borderless_live`, `fullscreen_width`, `fullscreen_height`, `fov_scale`, `ultrawide_unlock`, `controls`, `keybinds_modern`, and `keybinds_classic` defaults/migration and `OC_CONFIG_set_bool()`. |
+| Config | `engine/io/oc_config.h/.cpp` | Add `exclusive_fullscreen`, `borderless_live`, `fullscreen_width`, `fullscreen_height`, `fov_scale`, `ultrawide_unlock`, `controls`, `keybinds_modern`, and `keybinds_classic` defaults/migration, `OC_CONFIG_set_bool()`, and `OC_CONFIG_remove_key()`. |
 | Keybinds | `keybinds/keybinds.h`, `keybinds_core.cpp` | Modern (24-action) & Classic 1999 (16-key) KBM rebinding, conflict swap, and JSON persistence (see [controls_and_keybinds.md](controls_and_keybinds.md)). |
 | FOV & Graphics | `engine/graphics/pipeline/aeng.h/.cpp`, `poly.h/.cpp`, `poly_render.h/.cpp` | Apply `SETTINGS_get_fov_scale()` to gameplay only (passing `fov_scale` into `POLY_camera_set()`, `1.0x` in cutscenes/conversations/playcuts); extend `AENG_get`/`set_detail_levels()` for `stars`, `moon_reflection`, `people_reflection`, and `filter`; add guarded `POLY_reinit_render_states()`. |
 | Ultrawide & FXAA | `backend_opengl/game/core.cpp`, `postprocess/composition.h/.cpp` | Gate `FOV_CAP_ASPECT` clamp on `!SETTINGS_get_ultrawide_unlock()` (keeping `FOV_MIN_ASPECT` unconditional), log display modes (including `Borderless (Live)`) in `OpenDisplay`, and add `composition_set_aa()` / `composition_get_aa()`. |

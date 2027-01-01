@@ -13,7 +13,9 @@
 //
 // The active mod is chosen in the Options menu, or by
 // "localization": { "mod": "<folder name>" } in OpenChaos.config.json, and
-// applies after a restart.
+// applies after a restart. Optional "text_mod" and "voice_mod" keys override
+// text/fonts and voice independently (falling back to "mod" when absent;
+// explicit "" selects English).
 //
 // A mod can also bring font atlases for bytes >= 128 and a voice/ folder that
 // overrides game audio and video files.
@@ -136,8 +138,19 @@ const char* LOC_mod_name(int index);
 // The manifest's display_name, converted to the mod's codepage.
 const char* LOC_mod_display_name(int index);
 
-// Folder name of the mod loaded at startup, or "" when the game runs in English.
+// Folder name of the text mod loaded at startup, or "" when the game runs in English.
 const char* LOC_active_mod(void);
+
+// Folder name of the voice mod loaded at startup, or "" when using English voice.
+const char* LOC_active_voice_mod(void);
+
+// True when text and voice were configured from different sources (e.g.
+// English text + voiced mod, or two different mods via text_mod / voice_mod).
+bool LOC_is_custom_split(void);
+
+// Saves a unified single-mod selection ("" for English) to localization.mod
+// and removes any split localization.text_mod / localization.voice_mod keys.
+void LOC_save_single_mod(const char* mod_folder);
 
 // --- Language submenu of the Options menu (loc_menu.cpp) ---
 

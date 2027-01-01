@@ -11,7 +11,7 @@
 #include "engine/graphics/lighting/night.h" // NIGHT_Colour, NIGHT_FLAG_*
 #include "engine/io/file.h" // FILE_resolve_ci, fopen_ci
 #include "engine/io/user_data.h" // USERDATA_root
-#include "localization/localization.h" // LOC_active_mod, LOC_media
+#include "localization/localization.h" // LOC_active_voice_mod, LOC_media
 #include "missions/eway_globals.h" // EWAY_SUBTYPE_ANIMAL_*
 #include "missions/mission.h" // MAX_EVENTPOINTS, WPT_*, PT_*, ET_*, MISSION_FLAG_*
 #include "missions/playcuts.h" // CPPacket
@@ -375,16 +375,16 @@ static int count_voice_wavs(const std::string& pack_dir_utf8, const std::string&
 
     scan_talk_dir_for_stem(fs::path("talk2"), prefix, seen);
 
-    const char* active_mod = LOC_active_mod();
-    if (active_mod && active_mod[0]) {
+    const char* active_voice_mod = LOC_active_voice_mod();
+    if (active_voice_mod && active_voice_mod[0]) {
         if (user_root && user_root[0]) {
             scan_talk_dir_for_stem(
-                path_from_utf8(user_root) / "localizations" / path_from_utf8(active_mod) / "voice" / "talk2",
+                path_from_utf8(user_root) / "localizations" / path_from_utf8(active_voice_mod) / "voice" / "talk2",
                 prefix,
                 seen);
         }
         scan_talk_dir_for_stem(
-            fs::path("localizations") / path_from_utf8(active_mod) / "voice" / "talk2",
+            fs::path("localizations") / path_from_utf8(active_voice_mod) / "voice" / "talk2",
             prefix,
             seen);
     }

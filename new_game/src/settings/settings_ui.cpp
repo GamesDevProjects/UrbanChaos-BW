@@ -383,8 +383,9 @@ constexpr AboutLinkEntry k_about_links[ABOUT_TOTAL_LINK_COUNT] = {
 };
 
 struct LanguageChoice {
-    std::string folder; // "" for English, else mod folder name
+    std::string folder; // "" for English (or Custom sentinel), else mod folder name
     std::string label;  // FONT2D-renderable display label
+    bool is_custom = false; // true for the synthetic Custom split-localization row
 };
 
 struct SettingsUIState {
@@ -699,6 +700,14 @@ bool is_res_dirty(void)
     return is_fs_res_dirty() || is_win_res_dirty();
 }
 
+bool is_staged_lang_custom(void)
+{
+    if (s_ui.languages.empty())
+        return false;
+    const int idx = std::clamp(s_ui.staged_lang_idx, 0, static_cast<int>(s_ui.languages.size()) - 1);
+    return s_ui.languages[idx].is_custom;
+}
+
 bool is_lang_dirty(void)
 {
     return !s_ui.in_pause
@@ -1001,6 +1010,8 @@ const char* row_hint(RowId row)
     case RowId::IntroMovies:
         return LOC_own("Play intro and campaign movies automatically.");
     case RowId::Language:
+        if (is_staged_lang_custom())
+            return LOC_own("Text and voice are set separately. Changing overwrites both on restart.");
         return LOC_own("Select language mod. Applies on restart.");
     case RowId::About:
         return LOC_own("Version info, project links, and credits.");
@@ -1383,16 +1394,21 @@ void open_settings(bool in_pause)
     // Load available language choices when localization mods are enabled.
     s_ui.languages.clear();
     // English is always listed under its own name so it stays readable in any mod.
-    s_ui.languages.push_back({ "", "English" });
+    s_ui.languages.push_back({ "", "English", false });
     s_ui.orig_lang_idx = 0;
     if (g_feature_flags.ext_localization_mods) {
         const int mods = LOC_mod_count();
         const char* active = LOC_active_mod();
         for (int i = 0; i < mods; ++i) {
             const char* folder = LOC_mod_name(i);
-            s_ui.languages.push_back({ folder ? folder : "", safe_mod_label(i) });
+            s_ui.languages.push_back({ folder ? folder : "", safe_mod_label(i), false });
             if (active && active[0] && folder && same_ascii_ci(folder, active))
                 s_ui.orig_lang_idx = i + 1;
+        }
+        if (LOC_is_custom_split()) {
+            const int custom_idx = static_cast<int>(s_ui.languages.size());
+            s_ui.languages.push_back({ "", LOC_own("Custom"), true });
+            s_ui.orig_lang_idx = custom_idx;
         }
     }
     s_ui.staged_lang_idx = s_ui.orig_lang_idx;
@@ -1719,7 +1735,8 @@ void commit_staged_and_restart(UBYTE* out_res)
 
     if (lang_dirty && !s_ui.languages.empty()) {
         const int idx = std::clamp(s_ui.staged_lang_idx, 0, static_cast<int>(s_ui.languages.size()) - 1);
-        SETTINGS_save_language_setting(s_ui.languages[idx].folder.c_str());
+        if (!s_ui.languages[idx].is_custom)
+            SETTINGS_save_language_setting(s_ui.languages[idx].folder.c_str());
     }
 
     MFX_play_stereo(0, S_MENU_CLICK_END, MFX_REPLACE);

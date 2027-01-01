@@ -387,3 +387,19 @@ void OC_CONFIG_set_string(const char* section, const char* key, const char* valu
     g_config[sec][key] = value;
     config_save();
 }
+
+bool OC_CONFIG_remove_key(const char* section, const char* key)
+{
+    if (!section || !key || !g_config.is_object())
+        return false;
+    std::string sec = to_lower(section);
+    auto it = g_config.find(sec);
+    if (it == g_config.end() || !it->is_object())
+        return false;
+    auto jt = it->find(key);
+    if (jt == it->end())
+        return false;
+    it->erase(jt);
+    config_save();
+    return true;
+}
