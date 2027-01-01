@@ -138,6 +138,42 @@ static inline bool person_is_roper_dual_pistols(Thing* p_person)
         && (p_person->Draw.Tweened->PersonID >> 5) == 1;
 }
 
+namespace {
+
+// Retail PC physics ran at ~30 Hz (TICK_RATIO ~170), while OpenChaos locks
+// physics to 20 Hz (TICK_RATIO = 256). Tick ratios strictly above this
+// threshold trigger 30 Hz parity calibration and half-tick substepping.
+constexpr SLONG RETAIL_30HZ_TICK_RATIO = ((1 << TICK_SHIFT) * 2) / 3;
+
+// RAII guard restoring global TICK_RATIO on scope exit (early return, break,
+// or normal completion) during half-tick substep loops.
+struct TickRatioRestore {
+    SLONG saved;
+    ~TickRatioRestore() { TICK_RATIO = saved; }
+};
+
+// 20 Hz -> retail 30 Hz sprint stamina drain calibration:
+// - Darci: 1/4 per tick at 30 Hz (7.5/s) -> 3/8 per tick at 20 Hz (7.5/s, phases 0, 3, 5).
+// - Roper: 4 per tick at 30 Hz (120/s) -> 6 per tick at 20 Hz (120/s).
+constexpr UWORD STAMINA_DRAIN_DARCI_20HZ_MASK = 7;
+constexpr SLONG STAMINA_DRAIN_ROPER_30HZ = 4;
+constexpr SLONG STAMINA_DRAIN_ROPER_20HZ = 6;
+
+// 20 Hz -> retail 30 Hz stamina recovery calibration:
+// 1/tick at 30 Hz (30/s) -> alternating 2/1 per tick at 20 Hz (1.5/tick = 30/s).
+constexpr SLONG STAMINA_RECOVERY_STEP_30HZ = 1;
+constexpr SLONG STAMINA_RECOVERY_STEP_20HZ_ODD = 2;
+constexpr SLONG STAMINA_RECOVERY_STEP_20HZ_EVEN = 1;
+constexpr SLONG STAMINA_RECOVERY_JUMP_THRESHOLD = 5;
+constexpr SLONG STAMINA_RECOVERY_JUMP_TARGET = 20;
+constexpr SLONG STAMINA_FIELD_MAX = 255; // UBYTE Person::Stamina max
+
+// 20 Hz -> 40 Hz effective substep count for running-jump aerial arcs
+// (restores retail 30..40 Hz trajectory height/range & grab_ledge sampling).
+constexpr SLONG RUNNING_JUMP_FLY_SUBSTEP_COUNT = 2;
+
+} // namespace
+
 // Emit one muzzle smoke puff at the given barrel world position. colour_argb
 // already has the per-call alpha packed in. Shared by the running- and standing-
 // fire paths so both fire paths — and both barrels of the Roper's dual pistols —
@@ -2439,11 +2475,25 @@ void general_process_person(Thing* p_person)
             // button; ACTION no longer sprints, so it doesn't affect stamina.
             if (!continue_pressing_sprint(p_person)) {
                 if (p_person->Genus.Person->Stamina < max_stamina) {
-                    p_person->Genus.Person->Stamina++;
-
-                    if (p_person->Genus.Person->Stamina == 5) {
-                        p_person->Genus.Person->Stamina = 20;
+                    // Calibrate 20 Hz recovery to retail 30 Hz (1/tick * 30 Hz = 30/s ->
+                    // 1.5/tick * 20 Hz = 30/s), preserving the original 5 -> 20 threshold jump
+                    // even when stepping by 2.
+                    const SLONG step = (TICK_RATIO > RETAIL_30HZ_TICK_RATIO)
+                        ? ((GAME_TURN & 1) ? STAMINA_RECOVERY_STEP_20HZ_ODD : STAMINA_RECOVERY_STEP_20HZ_EVEN)
+                        : STAMINA_RECOVERY_STEP_30HZ;
+                    const SLONG prev = p_person->Genus.Person->Stamina;
+                    SLONG next = prev + step;
+                    if (prev < STAMINA_RECOVERY_JUMP_THRESHOLD && next >= STAMINA_RECOVERY_JUMP_THRESHOLD) {
+                        next = STAMINA_RECOVERY_JUMP_TARGET;
                     }
+                    const SLONG max_stam = static_cast<SLONG>(max_stamina);
+                    if (next > max_stam) {
+                        next = max_stam;
+                    }
+                    if (next > STAMINA_FIELD_MAX) {
+                        next = STAMINA_FIELD_MAX;
+                    }
+                    p_person->Genus.Person->Stamina = static_cast<UBYTE>(next);
                 }
             }
         } else if (p_person->Genus.Person->Stamina < max_stamina) {
@@ -8348,6 +8398,12 @@ void fn_person_jumping(Thing* p_person)
             p_person->Velocity = 0;
 
         p_person->DeltaVelocity = 0;
+        if (TICK_RATIO > RETAIL_30HZ_TICK_RATIO && p_person->DY > 0) {
+            // Scale the 1-tick takeoff DY impulse to retail 30 Hz so 20 Hz
+            // does not launch ~1.5x higher on tick 1 before DY is zeroed.
+            p_person->DY = static_cast<SWORD>(
+                (static_cast<SLONG>(p_person->DY) * RETAIL_30HZ_TICK_RATIO) / TICK_RATIO);
+        }
         end = projectile_move_thing(p_person, 1);
         if (end == 100) {
             return;
@@ -8414,13 +8470,38 @@ void fn_person_jumping(Thing* p_person)
             set_tween_for_height(p_person);
         }
 
-        end = projectile_move_thing(p_person, 3);
+        {
+            // Match retail 30..40 Hz aerial jump height, horizontal distance,
+            // and grab_ledge() sampling density by splitting 20 Hz ticks into
+            // 2 half-tick substeps (40 Hz effective).
+            const SLONG orig_tick_ratio = TICK_RATIO;
+            const SLONG num_substeps = (orig_tick_ratio > RETAIL_30HZ_TICK_RATIO)
+                ? RUNNING_JUMP_FLY_SUBSTEP_COUNT
+                : 1;
+            const SLONG half0 = orig_tick_ratio >> 1;
+            const SLONG half1 = orig_tick_ratio - half0;
 
-        if (end == 100) {
-            return;
+            TickRatioRestore tick_ratio_guard { orig_tick_ratio };
+
+            end = 0;
+            grab = UC_FALSE;
+
+            for (SLONG step = 0; step < num_substeps; ++step) {
+                if (num_substeps > 1) {
+                    TICK_RATIO = (step == 0) ? half0 : half1;
+                }
+
+                end = projectile_move_thing(p_person, 3);
+                if (end == 100) {
+                    return;
+                }
+
+                grab = grab_ledge(p_person);
+                if (grab || end != 0) {
+                    break;
+                }
+            }
         }
-
-        grab = grab_ledge(p_person);
         if (grab) {
             MSG_add("grab face in running jump fly \n");
             if (end == 2) {
@@ -9832,10 +9913,20 @@ void fn_person_moveing(Thing* p_person)
         sprint = sprint_speed;
         yomp = yomp_speed;
         change = 50;
-        stamina_used = ((PTIME(p_person) & 0x3) == 0);
+        // Calibrate 20 Hz sprint stamina drain to retail 30 Hz rates:
+        // Darci 1/4 per tick at 30 Hz (7.5/s) -> 3/8 per tick at 20 Hz (7.5/s);
+        // Roper 4 per tick at 30 Hz (120/s) -> 6 per tick at 20 Hz (120/s).
+        if (TICK_RATIO > RETAIL_30HZ_TICK_RATIO) {
+            const UWORD p = PTIME(p_person) & STAMINA_DRAIN_DARCI_20HZ_MASK;
+            stamina_used = (p == 0 || p == 3 || p == 5) ? 1 : 0;
+        } else {
+            stamina_used = ((PTIME(p_person) & 0x3) == 0);
+        }
 
         if (p_person->Genus.Person->AnimType == ANIM_TYPE_ROPER) {
-            stamina_used = 4;
+            stamina_used = (TICK_RATIO > RETAIL_30HZ_TICK_RATIO)
+                ? STAMINA_DRAIN_ROPER_20HZ
+                : STAMINA_DRAIN_ROPER_30HZ;
         }
 
         {

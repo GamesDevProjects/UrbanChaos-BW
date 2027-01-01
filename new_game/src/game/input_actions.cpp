@@ -2285,24 +2285,11 @@ void process_analogue_movement(Thing* p_thing, SLONG input)
             switch (p_thing->SubState) {
             case SUB_STATE_RUNNING:
                 if (p_thing->Genus.Person->Mode != PERSON_MODE_SPRINT) {
-                    if (p_thing->Genus.Person->AnimType != ANIM_TYPE_ROPER) {
-                        // OpenChaos: was scaled by stick magnitude
-                        // (`(velocity * 60) >> 8`), which gave slow running
-                        // for partial stick deflection. With slow-walk by
-                        // magnitude removed and slow walk now exclusively
-                        // L2-gated, partial stick should give full-speed
-                        // running. Constant matches max of the old formula
-                        // (full diagonal: QDIST2(128,128) * 60 / 256 ≈ 42).
-                        // L2 path still scales below via the walking branch.
-                        p_thing->Velocity = 42;
-                    } else {
-                        p_thing->Velocity = (velocity * 51) >> 8;
-                    }
-
-                    // OpenChaos: removed Velocity < 20 from the running →
-                    // walking transition. Slow walking is now only triggered
-                    // by the L2 modifier (m_bForceWalk), not by weak stick
-                    // deflection.
+                    // OpenChaos: do not override Velocity here — let fn_person_moveing()'s
+                    // change_velocity_to(p_person, yomp_speed) drive non-sprint running
+                    // cleanly to Velocity = 30 (matching Classic/retail). Slow walking is
+                    // exclusively triggered by the L2 modifier (m_bForceWalk), not by
+                    // weak stick deflection.
                     if (m_bForceWalk && p_thing->Genus.Person->AnimType != ANIM_TYPE_ROPER) {
                         if (!(p_thing->Genus.Person->Flags2 & FLAG2_PERSON_CARRYING)) {
                             if (p_thing->Velocity > 20)
