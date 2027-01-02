@@ -1,4 +1,4 @@
--- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.10.0 manifest
+-- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.12.0 manifest
 -- Hub manifest, Additional Materials, clean-English base validator, Screen 0 Setup Wizard,
 -- Localizations Content Manager (native split text/voice + Voice-Only Import wizard),
 -- and Achievements showcase screen.
@@ -44,6 +44,7 @@ local URL_RU_LOCALIZATION = "https://github.com/GamesDevProjects/UrbanChaos-Russ
 local URL_MISSION_MAPS = "https://get-aide.org/public/urban-chaos-maps/"
 local URL_BLOCK_EDITOR = "https://github.com/GamesDevProjects/OpenChaos-BlockEditor"
 local URL_DARCIS_SHIELD = "https://github.com/SirSwish/Darcis-Shield"
+local URL_MAPS_STAT_FIX = "https://community.pcgamingwiki.com/files/file/4262-urban-chaos-1999-maps-fix-which-allow-to-pick-most-stat-bonuses-without-using-glitches/"
 
 -- Required retail asset directories (checked case-insensitively).
 local REQUIRED_DIRS = {
@@ -2567,7 +2568,8 @@ return {
   id = "urban-chaos-bw",
   title = "URBAN CHAOS",
   window_title = "Urban Chaos: Basov Works",
-  version = "1.0.2-gd.20",
+  version = "1.0.2-gd.21",
+  min_launcher_version = "1.12.0",
 
   detect_lang = function()
     return detect_launcher_lang()
@@ -2665,54 +2667,78 @@ return {
       en = "Companion maps, mission editors, and community resources for Urban Chaos.",
       ru = "Интерактивные карты, редакторы миссий и дополнительные материалы для Urban Chaos.",
     },
-    items = {
+    sections = {
       {
-        title = {
-          en = "Interactive Mission Maps",
-          ru = "Интерактивные карты миссий",
+        items = {
+          {
+            title = {
+              en = "Interactive Mission Maps",
+              ru = "Интерактивные карты миссий",
+            },
+            desc = {
+              en = "All 33 campaign missions with characters, dialogues, weapons, vehicles, and hidden badges.",
+              ru = "Все 33 миссии кампании: персонажи, диалоги, оружие, транспорт и скрытые значки.",
+            },
+            url = URL_MISSION_MAPS,
+            lang = "all",
+          },
+          {
+            title = {
+              en = "OpenChaos Block Editor",
+              ru = "Редактор OpenChaos Block Editor",
+            },
+            desc = {
+              en = "Lightweight 3D block editor for creating custom Extra Missions and campaign packs.",
+              ru = "Лёгкий 3D-редактор блоков для быстрого создания пользовательских миссий и кампаний.",
+            },
+            url = URL_BLOCK_EDITOR,
+            lang = "all",
+          },
+          {
+            title = {
+              en = "Russian Localization & Voice-Over",
+              ru = "Русская локализация и озвучка",
+            },
+            desc = {
+              en = "Clean Russian translation and full voice-over mod built specifically for OpenChaos.",
+              ru = "Чистый русский перевод и полная озвучка, собранные специально для OpenChaos.",
+            },
+            url = URL_RU_LOCALIZATION,
+            lang = ru_localization_extra_lang,
+          },
         },
-        desc = {
-          en = "All 33 campaign missions with characters, dialogues, weapons, vehicles, and hidden badges.",
-          ru = "Все 33 миссии кампании: персонажи, диалоги, оружие, транспорт и скрытые значки.",
-        },
-        url = URL_MISSION_MAPS,
-        lang = "all",
       },
       {
         title = {
-          en = "OpenChaos Block Editor",
-          ru = "Редактор OpenChaos Block Editor",
+          en = "Community",
+          ru = "Сообщество",
         },
-        desc = {
-          en = "Lightweight 3D block editor for creating custom Extra Missions and campaign packs.",
-          ru = "Лёгкий 3D-редактор блоков для быстрого создания пользовательских миссий и кампаний.",
+        items = {
+          {
+            title = {
+              en = "Darcis Shield",
+              ru = "Редактор Darcis Shield",
+            },
+            desc = {
+              en = "Full-featured Urban Chaos modding suite for storyboards, maps, lighting, and custom worlds.",
+              ru = "Полнофункциональный набор инструментов моддинга: кампании, карты, свет и миры.",
+            },
+            url = URL_DARCIS_SHIELD,
+            lang = "all",
+          },
+          {
+            title = {
+              en = "Maps Fix: Stat Bonuses",
+              ru = "Фикс карт: бонусы характеристик",
+            },
+            desc = {
+              en = "Community map fixes allowing you to collect most stat bonuses without using glitches (PCGamingWiki).",
+              ru = "Фанатские правки карт, позволяющие собрать большинство бонусов характеристик без глитчей (PCGamingWiki).",
+            },
+            url = URL_MAPS_STAT_FIX,
+            lang = "all",
+          },
         },
-        url = URL_BLOCK_EDITOR,
-        lang = "all",
-      },
-      {
-        title = {
-          en = "Darcis Shield",
-          ru = "Редактор Darcis Shield",
-        },
-        desc = {
-          en = "Full-featured Urban Chaos modding suite for storyboards, maps, lighting, and custom worlds.",
-          ru = "Полнофункциональный набор инструментов моддинга: кампании, карты, свет и миры.",
-        },
-        url = URL_DARCIS_SHIELD,
-        lang = "all",
-      },
-      {
-        title = {
-          en = "Russian Localization & Voice-Over",
-          ru = "Русская локализация и озвучка",
-        },
-        desc = {
-          en = "Clean Russian translation and full voice-over mod built specifically for OpenChaos.",
-          ru = "Чистый русский перевод и полная озвучка, собранные специально для OpenChaos.",
-        },
-        url = URL_RU_LOCALIZATION,
-        lang = ru_localization_extra_lang,
       },
     },
   },
