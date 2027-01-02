@@ -4512,6 +4512,148 @@ SLONG should_person_regen(Thing* p_person)
         return (0);
 }
 
+// Clears stale Target and THING_NUMBER-based AI references to a recycled person
+// across all active CLASS_PERSON things (including COP_DRIVER inside vehicles,
+// which are off mapwho), returning affected pursuers cleanly to normal AI.
+static void PCOM_clear_stale_refs_to_person(Thing* p_person)
+{
+    const UWORD victim_id = THING_NUMBER(p_person);
+    UWORD list = thing_class_head[CLASS_PERSON];
+
+    while (list) {
+        Thing* p_other = TO_THING(list);
+        list = p_other->NextLink;
+
+        if (p_other == p_person) {
+            continue;
+        }
+        if (p_other->State == STATE_DEAD || p_other->State == STATE_DYING) {
+            continue;
+        }
+
+        Person* other = p_other->Genus.Person;
+        bool had_stale_target = false;
+
+        if (other->Target == victim_id) {
+            remove_from_gang_attack(p_other, p_person);
+            other->Target = 0;
+            had_stale_target = true;
+        }
+
+        // Never alter AI state for player-controlled characters.
+        if (other->PlayerID != 0) {
+            continue;
+        }
+
+        bool reset_to_normal = false;
+
+        // Only match states where pcom_ai_arg (or pcom_ai_excar_arg) stores a
+        // CLASS_PERSON THING_NUMBER. Packed-XZ states (e.g. INVESTIGATING,
+        // FLEE_PLACE, SUMMON) and non-person arg states (FINDCAR, BDEACTIVATE,
+        // WARM_HANDS, HITCH) are deliberately excluded.
+        switch (other->pcom_ai_state) {
+        case PCOM_AI_STATE_ARREST:
+        case PCOM_AI_STATE_KILLING:
+        case PCOM_AI_STATE_NAVTOKILL:
+        case PCOM_AI_STATE_TAUNT:
+        case PCOM_AI_STATE_SNIPE:
+        case PCOM_AI_STATE_FLEE_PERSON:
+        case PCOM_AI_STATE_FOLLOWING:
+        case PCOM_AI_STATE_TALK:
+        case PCOM_AI_STATE_HANDS_UP:
+            if (other->pcom_ai_arg == victim_id) {
+                other->pcom_ai_arg = 0;
+                if (other->pcom_ai_state == PCOM_AI_STATE_HANDS_UP) {
+                    other->Flags &= ~FLAG_PERSON_NO_RETURN_TO_NORMAL;
+                }
+                reset_to_normal = true;
+            }
+            break;
+
+        case PCOM_AI_STATE_LEAVECAR:
+            if ((other->pcom_ai_excar_state == PCOM_EXCAR_ARREST_PERSON ||
+                 other->pcom_ai_excar_state == PCOM_EXCAR_FLEE_PERSON ||
+                 other->pcom_ai_excar_state == PCOM_EXCAR_NAVTOKILL) &&
+                other->pcom_ai_excar_arg == victim_id) {
+                other->pcom_ai_excar_state = PCOM_EXCAR_NORMAL;
+                other->pcom_ai_excar_arg = 0;
+
+                // If a vehicle driver is still inside the car merely parking
+                // (has not started the exit animation yet), return directly to
+                // normal driving AI without calling set_person_idle().
+                if ((other->Flags & FLAG_PERSON_DRIVING) &&
+                    (other->pcom_ai == PCOM_AI_COP_DRIVER || other->pcom_ai == PCOM_AI_DRIVER) &&
+                    (other->pcom_move_state == PCOM_MOVE_STATE_PARK_CAR ||
+                     other->pcom_move_state == PCOM_MOVE_STATE_PARK_CAR_ON_ROAD)) {
+                    other->pcom_ai_state = PCOM_AI_STATE_NORMAL;
+                    other->pcom_ai_substate = 0;
+                    other->pcom_ai_counter = 0;
+                    other->pcom_ai_arg = 0;
+                    other->pcom_move_state = PCOM_MOVE_STATE_STILL;
+                    other->pcom_move_arg = 0;
+                    other->pcom_move_counter = 0;
+                }
+            }
+            break;
+
+        case PCOM_AI_STATE_GETITEM:
+            if (other->pcom_ai_excar_state == PCOM_EXCAR_NAVTOKILL &&
+                other->pcom_ai_excar_arg == victim_id) {
+                other->pcom_ai_excar_state = PCOM_EXCAR_NORMAL;
+                other->pcom_ai_excar_arg = 0;
+            }
+            break;
+
+        default:
+            break;
+        }
+
+        const bool unsafe_for_idle =
+            (other->Flags & (FLAG_PERSON_DRIVING | FLAG_PERSON_PASSENGER |
+                             FLAG_PERSON_KO | FLAG_PERSON_HELPLESS | FLAG_PERSON_ARRESTED)) != 0 ||
+            p_other->State == STATE_JUMPING ||
+            p_other->State == STATE_FALLING ||
+            p_other->State == STATE_DANGLING ||
+            p_other->State == STATE_CLIMB_LADDER ||
+            p_other->State == STATE_CLIMBING;
+
+        if (reset_to_normal) {
+            if (unsafe_for_idle) {
+                if (other->Target) {
+                    remove_from_gang_attack(p_other, TO_THING(other->Target));
+                    other->Target = 0;
+                }
+                other->pcom_ai_state = PCOM_AI_STATE_NORMAL;
+                other->pcom_ai_substate = 0;
+                other->pcom_ai_counter = 0;
+                other->pcom_ai_arg = 0;
+                if (other->pcom_move_state != PCOM_MOVE_STATE_ANIMATION) {
+                    other->pcom_move_state = PCOM_MOVE_STATE_STILL;
+                    other->pcom_move_arg = 0;
+                    other->pcom_move_counter = 0;
+                }
+            } else {
+                PCOM_set_person_ai_normal(p_other);
+                other->pcom_ai_arg = 0;
+                other->Target = 0;
+            }
+        } else if (had_stale_target &&
+                   (other->pcom_move_state == PCOM_MOVE_STATE_CIRCLE ||
+                    other->pcom_move_state == PCOM_MOVE_STATE_GOTO_THING ||
+                    other->pcom_move_state == PCOM_MOVE_STATE_GOTO_THING_SLIDE) &&
+                   other->pcom_move_arg == victim_id) {
+            if (unsafe_for_idle) {
+                other->pcom_move_state = PCOM_MOVE_STATE_STILL;
+                other->pcom_move_arg = 0;
+                other->pcom_move_counter = 0;
+            } else {
+                PCOM_set_person_move_still(p_other);
+                other->pcom_move_arg = 0;
+            }
+        }
+    }
+}
+
 // Teleports an out-of-view wandering NPC to a new start point and optionally
 // converts it to a gang/cop attacker when timer_bored threshold is reached.
 // uc_orig: PCOM_do_regen (fallen/Source/pcom.cpp)
@@ -4542,11 +4684,14 @@ SLONG PCOM_do_regen(Thing* p_person)
         new_position.Y = PAP_calc_height_at(nx, nz) << 8;
         new_position.Z = nz << 8;
         move_thing_on_map(p_person, &new_position);
-        // Wander-recycle teleport (KO / helpless / arrested cleanup).
+        // Wander-recycle teleport (KO / helpless / arrested / felon cleanup).
         render_interp_mark_teleport(p_person);
-        p_person->Genus.Person->Flags &= ~(FLAG_PERSON_KO | FLAG_PERSON_HELPLESS | FLAG_PERSON_WAREHOUSE | FLAG_PERSON_ARRESTED | FLAG_PERSON_ARRESTED | FLAG_PERSON_SEARCHED);
+        p_person->Genus.Person->Flags &= ~(FLAG_PERSON_KO | FLAG_PERSON_HELPLESS | FLAG_PERSON_WAREHOUSE | FLAG_PERSON_ARRESTED | FLAG_PERSON_SEARCHED | FLAG_PERSON_FELON);
+        p_person->Genus.Person->Target = 0;
         p_person->Genus.Person->Ware = 0;
         p_person->OnFace = 0;
+
+        PCOM_clear_stale_refs_to_person(p_person);
 
         if ((signed)timer_bored > (BOREDOM_RATE * 5000) && BOREDOM_RATE != 255) {
             Thing* darci;

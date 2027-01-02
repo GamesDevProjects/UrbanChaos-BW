@@ -962,15 +962,9 @@ ULONG do_an_action(Thing* p_thing, ULONG input)
             return 0; // moving too fast to step out
         }
 
-        if (p_vehicle->Genus.Vehicle->Skid >= 3) // SKID_START defined in vehicle.cpp!
-        {
-            SLONG dist;
-
-            dist = QDIST2(abs(p_vehicle->Genus.Vehicle->VelX), abs(p_vehicle->Genus.Vehicle->VelZ));
-
-            if (abs(dist) > 500)
-                return 0;
-        }
+        // 1999 retail PC fallen.exe had no Skid >= 3 exit gate: once scalar Velocity
+        // drops below CAR_EXIT_MAX_SPEED during a skid, the driver may bail out and
+        // leave the car sliding driverless.
 
         if (p_vehicle->Genus.Vehicle->Flags & FLAG_VEH_IN_AIR) {
             return 0;
