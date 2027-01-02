@@ -1693,9 +1693,9 @@ public:
     {
         res.id = "fall_short_bigland_die_f01";
         res.group = "A";
-        res.title = "Short Fatal Drop Starts ANIM_BIGLAND_DIE at Compressed f01 (No Upright f00)";
-        res.description_en = "Darci at Health=10 drops off roof_3st_short_fatal (Y=768) in test_gym; verify ANIM_BIGLAND_DIE starts at FrameIndex==1 (f01, never upright f00) with grounded feet.";
-        res.description_ru = "Дарси с Health=10 падает с 3-этажной крыши roof_3st_short_fatal (Y=768): ANIM_BIGLAND_DIE начинается с сжатого кадра FrameIndex==1 (f01, без стоячего f00), ноги на земле.";
+        res.title = "Short Non-Plunge Fatal Drop Starts ANIM_BIGLAND_DIE at Compressed f01 (No Upright f00)";
+        res.description_en = "Drop off roof_3st_short_fatal (Y=768) in test_gym without mid-air plunge (simulating mid-fall damage dropping HP to 2 right before impact); verify ANIM_BIGLAND_DIE starts at FrameIndex==1 (f01, never upright f00) with grounded feet.";
+        res.description_ru = "Короткое смертельное падение с roof_3st_short_fatal (Y=768) без перехода в plunge (HP падает до 2 перед землёй): ANIM_BIGLAND_DIE начинается со сжатого кадра FrameIndex==1 (f01, без стоячего f00), ноги на земле.";
         res.mission = "test_gym";
         record_av = true;
     }
@@ -1708,16 +1708,24 @@ public:
     void on_start() override
     {
         Thing* darci = NET_PERSON(0);
-        // Walk/drop straight off roof_3st_short_fatal (no upward jump so drop is ~3 storeys, deals ~4 HP -> lethal at HP=3, hitting BIGLAND_DIE)
+        // Start with full HP during drop so predictive plunge does not trigger on this 3-storey drop;
+        // just before touchdown (y < 140), drop HP to 2 (simulating mid-fall hit) so landing hits the
+        // ANIM_BIGLAND_DIE fallback and verifies compressed FrameIndex == 1 (f01) with grounded feet!
         teleport_darci(darci, 13440, 768, 9320, 0);
-        darci->Genus.Person->Health = 3;
+        darci->Genus.Person->Health = 200;
         MFX_stop(MFX_CHANNEL_ALL, MFX_WAVE_ALL);
     }
 
     void before_tick(SynthInput& inp) override
     {
-        if (tick >= 3 && tick <= 12 && land_tick < 0) {
+        Thing* darci = NET_PERSON(0);
+        if (tick >= 4 && tick <= 13 && land_tick < 0) {
             inp.hold_key(KKEY_W);
+        }
+        // Drop HP to 2 right before touchdown (after the last 1-in-4 plunge check tick)
+        // to simulate mid-fall damage causing a non-plunge ANIM_BIGLAND_DIE landing.
+        if (land_tick < 0 && darci && (darci->WorldPos.Y >> 8) < 150 && darci->DY < -18000) {
+            darci->Genus.Person->Health = 2;
         }
     }
 
