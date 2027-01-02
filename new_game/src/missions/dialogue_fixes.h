@@ -33,6 +33,7 @@ void DIALOGUE_FIXES_patch_loaded_cond(
     SLONG ep_index,
     const EventPoint* ep,
     EWAY_Conddef* ecd,
+    EWAY_Conddef* ecd1,
     EWAY_Conddef* ecd2,
     EWAY_Do* ed);
 

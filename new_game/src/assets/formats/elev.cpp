@@ -1412,7 +1412,7 @@ void ELEV_load_level(CBYTE* fname_level)
                         }
                     }
 
-                    DIALOGUE_FIXES_patch_loaded_cond(fname_level, i, &event_point, &ecd, &ecd2, &ed);
+                    DIALOGUE_FIXES_patch_loaded_cond(fname_level, i, &event_point, &ecd, &ecd1, &ecd2, &ed);
 
                     EWAY_create(
                         i,

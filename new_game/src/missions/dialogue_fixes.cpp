@@ -209,6 +209,20 @@ void DIALOGUE_FIXES_patch_event_point(const char* fname_level, SLONG ep_index, E
             return;
         }
     }
+
+    // botanicc.ucm ("Grim Gardens"): EP#181 (TT_KILLED on thug #276 -> WPT_KILL_WAYPOINT)
+    // mistakenly had Data[0] = 276 (kills #276's own spawn, teleporting #276 off-map on
+    // death or arrest) instead of Data[0] = 277 (cancels ambient conversation #277, matching
+    // sibling EP#180 for thug #275).
+    if (ep_index == 181
+        && oc_stricmp(leaf, "botanicc.ucm") == 0
+        && ep->WaypointType == WPT_KILL_WAYPOINT
+        && ep->TriggeredBy == TT_KILLED
+        && ep->EPRef == 276
+        && ep->Data[0] == 276) {
+        ep->Data[0] = 277;
+        return;
+    }
 }
 
 void DIALOGUE_FIXES_patch_loaded_cond(
@@ -216,6 +230,7 @@ void DIALOGUE_FIXES_patch_loaded_cond(
     SLONG ep_index,
     const EventPoint* ep,
     EWAY_Conddef* ecd,
+    EWAY_Conddef* ecd1,
     EWAY_Conddef* ecd2,
     EWAY_Do* ed)
 {
@@ -251,6 +266,44 @@ void DIALOGUE_FIXES_patch_loaded_cond(
             ed->subtype = 0;
             ed->arg1 = 0;
             ed->arg2 = 0;
+            return;
+        }
+    }
+
+    // botanicc.ucm ("Grim Gardens"): thugs #275 and #276 spawn as PCOM_AI_CIV with
+    // PCOM_BENT_ROBOT so they stay passive before ambient conversation #277. Their
+    // WPT_ADJUST_ENEMY waypoints (#67 for #275, #74 for #276) only waited on
+    // CONVERSE_END(277), so killing or arresting either thug before #277 played left
+    // the survivor permanently passive. Switch #67/#74 to CONVERSE_END(277) OR partner dead.
+    if (oc_stricmp(leaf, "botanicc.ucm") == 0
+        && ep->WaypointType == WPT_ADJUST_ENEMY
+        && ep->TriggeredBy == TT_CONVERSATION_OVER
+        && ep->EPRef == 277
+        && ecd && ecd1 && ecd2
+        && ecd->type == EWAY_COND_CONVERSE_END
+        && ecd->arg1 == 277) {
+        UWORD partner_ep = 0;
+        if (ep_index == 67 && ep->Data[6] == 275) {
+            partner_ep = 276;
+        } else if (ep_index == 74 && ep->Data[6] == 276) {
+            partner_ep = 275;
+        }
+        if (partner_ep != 0) {
+            *ecd1 = {};
+            ecd1->type = EWAY_COND_CONVERSE_END;
+            ecd1->arg1 = 277;
+            ecd1->negate = UC_FALSE;
+
+            *ecd2 = {};
+            ecd2->type = EWAY_COND_PERSON_DEAD;
+            ecd2->arg1 = partner_ep;
+            ecd2->negate = UC_FALSE;
+
+            ecd->type = EWAY_COND_BOOL_OR;
+            ecd->arg1 = 0;
+            ecd->arg2 = 0;
+            ecd->bool_arg1 = ecd1;
+            ecd->bool_arg2 = ecd2;
             return;
         }
     }
