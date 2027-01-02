@@ -225,3 +225,13 @@ const char* KEYBINDS_modern_hint(ModernAction action);
 const char* KEYBINDS_classic_label(ClassicAction action);
 const char* KEYBINDS_classic_hint(ClassicAction action);
 const char* KEYBINDS_section_label(KeybindSection section);
+
+// ---------------------------------------------------------------------------
+// Gamepad stick role helpers (Swap Sticks setting)
+// ---------------------------------------------------------------------------
+
+// Returns GAXIS_LEFT normally, or GAXIS_RIGHT when Swap Sticks is enabled.
+int KEYBINDS_gp_move_stick(void);
+
+// Returns GAXIS_RIGHT normally, or GAXIS_LEFT when Swap Sticks is enabled.
+int KEYBINDS_gp_look_stick(void);

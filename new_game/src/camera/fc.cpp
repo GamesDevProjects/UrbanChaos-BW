@@ -5,7 +5,7 @@
 #include "engine/core/rng.h"
 #include "engine/physics/collide.h" // there_is_a_los, LOS_FLAG_*
 #include "game/game_types.h"
-#include "keybinds/keybinds.h" // KEYBINDS_is_classic_kbm_active
+#include "keybinds/keybinds.h" // KEYBINDS_is_classic_kbm_active, KEYBINDS_gp_look_stick
 #include "map/pap.h" // PAP_calc_map_height_at
 #include "things/characters/anim_ids.h"
 #include "engine/core/fmatrix.h"
@@ -21,8 +21,7 @@
 #include "camera/cam_trig.h" // cam_arctan_psx_fp8 — high-precision atan for FC_look_at_focus
 #include "engine/input/gamepad.h" // gamepad_set_shock
 #include "engine/input/gamepad_globals.h" // active_input_device
-#include "engine/input/input_frame.h" // input_gamepad_connected, input_stick_*_axis, input_mouse_consume_rel
-#include "game/action_map/act_foot.h" // ACT_FOOT_CAMERA_LOOK_GAXIS
+#include "engine/input/input_frame.h" // input_gamepad_connected, input_stick_*_axis_raw, input_mouse_consume_rel
 #include "engine/input/mouse_capture.h" // mouse_capture_is_active
 #include "game/input_actions.h" // input_backwalk_held (suppress get-behind while back-walking)
 #include "assets/formats/anim_globals.h" // next_prim_face4 (for ASSERTs)
@@ -1432,8 +1431,9 @@ void FC_process()
             }
 
             if (!entering_vehicle && active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE && input_gamepad_connected()) {
-                SLONG stick_x = input_stick_x_axis(ACT_FOOT_CAMERA_LOOK_GAXIS) - 32768; // signed, -32768..+32767
-                SLONG stick_y = input_stick_y_axis(ACT_FOOT_CAMERA_LOOK_GAXIS) - 32768;
+                const int look_stick = KEYBINDS_gp_look_stick();
+                SLONG stick_x = input_stick_x_axis_raw(look_stick) - 32768; // signed, -32768..+32767
+                SLONG stick_y = input_stick_y_axis_raw(look_stick) - 32768;
 
                 if (abs(stick_x) > 8000) {
                     // True rotation with constant-residual lag -- see
@@ -1962,7 +1962,7 @@ void FC_process()
             // on a different path but the held-stick semantics are the
             // same — convergence would still fight it).
             if (!classic_kbm && !manual_y_input_this_tick && input_gamepad_connected()) {
-                SLONG sy = input_stick_y_axis(ACT_FOOT_CAMERA_LOOK_GAXIS) - 32768;
+                SLONG sy = input_stick_y_axis_raw(KEYBINDS_gp_look_stick()) - 32768;
                 if (abs(sy) > 8000)
                     manual_y_input_this_tick = true;
             }

@@ -164,6 +164,7 @@
 #include "things/characters/person_types.h"
 #include "things/items/special.h"
 #include "game/game_types.h"
+#include "settings/settings.h" // SETTINGS_get_adaptive_triggers
 
 #include <algorithm>
 #include <chrono>
@@ -792,7 +793,8 @@ void weapon_feel_on_shot_fired(int32_t special_type, int32_t remaining_timer1)
     // the slow rumble motor. Restarts on every shot (consecutive shots
     // stack by resetting the linear fade, matching the rumble envelope
     // restart below).
-    if (entry.profile.post_shot_vibration_seconds > 0.0f
+    if (SETTINGS_get_adaptive_triggers()
+        && entry.profile.post_shot_vibration_seconds > 0.0f
         && entry.profile.post_shot_vibration_amp_start > 0) {
         s_tv_active = true;
         s_tv_elapsed = 0.0f;
@@ -860,6 +862,11 @@ int32_t weapon_feel_consume_shot_cooldown_timer1(int32_t special_type)
 
 bool weapon_feel_trigger_effect_should_run(int32_t current_weapon, bool in_shot_cycle, bool mag_empty)
 {
+    if (!SETTINGS_get_adaptive_triggers()) {
+        s_tv_active = false;
+        return false;
+    }
+
     const WeaponFeelProfile* p = weapon_feel_get_profile(current_weapon);
     // Auto-fire: Machine pulse = recoil from real shots. ON while a
     // shot cycle is ticking; as soon as the game stops issuing shots
@@ -1121,7 +1128,7 @@ WeaponFireDecision weapon_feel_evaluate_fire(int32_t current_weapon, int r2, int
         // defensive guard / intent marker.
         const bool device_is_ds = (gamepad_get_device_type() == INPUT_DEVICE_DUALSENSE);
         const bool weapon_has_click = (eff_effect == TriggerEffectType::Weapon && eff_strength != 0);
-        const bool use_act_path = device_is_ds && weapon_has_click && !eff_auto && weapon_drawn;
+        const bool use_act_path = device_is_ds && SETTINGS_get_adaptive_triggers() && weapon_has_click && !eff_auto && weapon_drawn;
 
         if (use_act_path) {
             // R2-position click detection: press is registered when the

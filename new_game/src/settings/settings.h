@@ -18,6 +18,23 @@ bool SETTINGS_get_ultrawide_unlock(void); // false = clamp at FOV_CAP_ASPECT (18
 bool SETTINGS_get_exclusive_fullscreen(void); // false when ext_settings_menu is false
 bool SETTINGS_get_borderless_live(void); // Windows-only; false when ext_settings_menu is false or non-Windows
 
+// Gamepad icon atlas override for UI prompts.
+enum GamepadIconStyle {
+    GP_ICON_AUTO = 0,
+    GP_ICON_XBOX = 1,
+    GP_ICON_PS = 2,
+};
+
+// Runtime gamepad settings (live, persisted under "gamepad" in OpenChaos.config.json).
+bool SETTINGS_get_gamepad_vibration(void);
+void SETTINGS_set_gamepad_vibration(bool enabled);
+bool SETTINGS_get_adaptive_triggers(void);
+void SETTINGS_set_adaptive_triggers(bool enabled);
+bool SETTINGS_get_swap_sticks(void);
+void SETTINGS_set_swap_sticks(bool swap);
+GamepadIconStyle SETTINGS_get_gamepad_icon_style(void);
+void SETTINGS_set_gamepad_icon_style(GamepadIconStyle style);
+
 // Frontend hooks (ui/frontend/frontend.cpp).
 bool SETTINGS_frontend_intercept_config(SBYTE* out_mode); // redirects FE_CONFIG -> FE_SETTINGS when enabled
 void SETTINGS_frontend_on_mode(SBYTE mode, bool bDoTransition);

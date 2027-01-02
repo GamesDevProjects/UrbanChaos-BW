@@ -13,6 +13,7 @@
 #include "engine/platform/ds_bridge.h"
 #include "engine/io/user_data.h" // USERDATA_resolve_write (debug log path)
 #include "game/input_actions_globals.h"
+#include "settings/settings.h" // SETTINGS_get_gamepad_vibration, SETTINGS_get_adaptive_triggers
 #include <cstring>
 
 // Sony vendor/product IDs for DualSense detection (SDL3 path).
@@ -55,6 +56,9 @@ static constexpr int STICK_RAW_CENTER = 32768;
 // uc_orig: psx_motor[2] (fallen/psxlib/Source/GDisplay.cpp)
 static int s_motor_fast = 0; // small motor: 0 or 1 (decays >>= 1)
 static int s_motor_slow = 0; // large motor: 0-255 (decays * 7 >> 3)
+static bool s_rumble_was_active = false;
+static uint8_t s_last_vib_l = 0;
+static uint8_t s_last_vib_r = 0;
 
 // Frame time tracking for ds_bridge (needs delta_time in seconds).
 static float s_last_poll_delta = 1.0f / 30.0f; // assume 30fps initially
@@ -123,6 +127,9 @@ void gamepad_init()
     }
 
     weapon_feel_init();
+
+    // Keep legacy g_bEngineVibrations synced with the persistent gamepad vibration setting.
+    g_bEngineVibrations = SETTINGS_get_gamepad_vibration();
 
     debug_log_backend("init");
 }
@@ -612,7 +619,7 @@ void gamepad_rumble(uint16_t low_freq, uint16_t high_freq, uint32_t duration_ms)
 
 void gamepad_set_shock(int fast, int slow)
 {
-    if (!g_bEngineVibrations)
+    if (!SETTINGS_get_gamepad_vibration() || !g_bEngineVibrations)
         return;
     if (slow > 255)
         slow = 255;
@@ -625,17 +632,27 @@ void gamepad_set_shock(int fast, int slow)
 
 void gamepad_rumble_tick()
 {
-    static bool s_was_active = false;
+    if (!SETTINGS_get_gamepad_vibration() || !g_bEngineVibrations) {
+        if (s_rumble_was_active || s_motor_fast || s_motor_slow) {
+            gamepad_rumble_stop();
+        } else {
+            // Drain any pending weapon haptic envelope started while vibration is disabled.
+            weapon_feel_stop_haptic();
+        }
+        return;
+    }
 
-    // Envelope-based weapon haptic (DualSense-only). Runs independently of
+    // Envelope-based weapon haptic (DualSense + Xbox). Runs independently of
     // the PS1-style shock motors and is max-merged into the slow motor.
     bool haptic_active = false;
     uint8_t haptic_slow = weapon_feel_tick_haptic(&haptic_active);
 
     if (!s_motor_fast && !s_motor_slow && !haptic_active) {
         // Motors at zero — send one final stop command to DualSense (no auto-timeout).
-        if (s_was_active) {
-            s_was_active = false;
+        if (s_rumble_was_active) {
+            s_rumble_was_active = false;
+            s_last_vib_l = 0;
+            s_last_vib_r = 0;
             if (s_is_dualsense && ds_is_connected()) {
                 ds_set_vibration(0, 0);
                 ds_update_output();
@@ -644,7 +661,7 @@ void gamepad_rumble_tick()
         return;
     }
 
-    s_was_active = true;
+    s_rumble_was_active = true;
 
     bool has_gamepad = s_is_dualsense ? ds_is_connected() : (s_gamepad != nullptr);
     if (!has_gamepad || active_input_device == INPUT_DEVICE_KEYBOARD_MOUSE) {
@@ -661,7 +678,6 @@ void gamepad_rumble_tick()
         uint8_t vib_left = static_cast<uint8_t>(out_slow);
         uint8_t vib_right = s_motor_fast ? 255 : 0;
         // Only send HID write when vibration values actually changed.
-        static uint8_t s_last_vib_l = 0, s_last_vib_r = 0;
         if (vib_left != s_last_vib_l || vib_right != s_last_vib_r) {
             s_last_vib_l = vib_left;
             s_last_vib_r = vib_right;
@@ -694,6 +710,9 @@ void gamepad_rumble_stop()
 {
     s_motor_fast = 0;
     s_motor_slow = 0;
+    s_rumble_was_active = false;
+    s_last_vib_l = 0;
+    s_last_vib_r = 0;
     weapon_feel_stop_haptic();
 
     if (s_is_dualsense && ds_is_connected()) {
@@ -886,8 +905,8 @@ void gamepad_triggers_update(bool in_car, bool weapon_ready, int32_t current_wea
 {
     if (!s_is_dualsense || !ds_is_connected())
         return;
-    if (active_input_device != INPUT_DEVICE_DUALSENSE) {
-        // Not actively using DualSense — clear triggers if they were on.
+    if (active_input_device != INPUT_DEVICE_DUALSENSE || !SETTINGS_get_adaptive_triggers()) {
+        // Not actively using DualSense or adaptive triggers disabled — clear triggers if they were on.
         if (s_trigger_mode != TRIGGER_MODE_NONE) {
             s_trigger_mode = TRIGGER_MODE_NONE;
             apply_trigger_mode(TRIGGER_MODE_NONE);

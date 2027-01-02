@@ -7,8 +7,9 @@
 #include "engine/input/input_frame.h" // input_key_*, input_mouse_btn_*, INPUT_MBTN_COUNT
 #include "engine/input/mouse_capture.h" // mouse_capture_sync_scheme
 #include "engine/io/oc_config.h" // OC_CONFIG_get_string, OC_CONFIG_set_string
-#include "game/action_map/input_codes.h" // KKEY_*, MBTN_*
+#include "game/action_map/input_codes.h" // KKEY_*, MBTN_*, GAXIS_*
 #include "localization/localization.h" // LOC_own
+#include "settings/settings.h" // SETTINGS_get_swap_sticks
 
 #include <cctype>
 #include <cstdio>
@@ -1028,4 +1029,18 @@ const char* KEYBINDS_section_label(KeybindSection section)
     default:
         return "";
     }
+}
+
+// ---------------------------------------------------------------------------
+// Gamepad stick role helpers (Swap Sticks setting)
+// ---------------------------------------------------------------------------
+
+int KEYBINDS_gp_move_stick(void)
+{
+    return SETTINGS_get_swap_sticks() ? GAXIS_RIGHT : GAXIS_LEFT;
+}
+
+int KEYBINDS_gp_look_stick(void)
+{
+    return SETTINGS_get_swap_sticks() ? GAXIS_LEFT : GAXIS_RIGHT;
 }

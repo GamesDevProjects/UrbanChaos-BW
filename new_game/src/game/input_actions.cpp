@@ -3004,8 +3004,9 @@ ULONG apply_button_input(Thing* p_player, Thing* p_person, ULONG input)
     // through unchanged (when stick is centred, dx_c/dy_c are ~0 and the
     // dominance check would mis-classify centred-stick as side-ish).
     if (p_person->State == STATE_DANGLING && !KEYBINDS_is_classic_kbm_active() && input_gamepad_connected()) {
-        const SLONG axis_x = input_stick_x_axis_raw(ACT_FOOT_MOVE_GAXIS);
-        const SLONG axis_y = input_stick_y_axis_raw(ACT_FOOT_MOVE_GAXIS);
+        const int move_stick = KEYBINDS_gp_move_stick();
+        const SLONG axis_x = input_stick_x_axis_raw(move_stick);
+        const SLONG axis_y = input_stick_y_axis_raw(move_stick);
         const SLONG dx_c = axis_x - 32768;
         const SLONG dy_c = axis_y - 32768;
         const bool stick_active = (abs(dx_c) > 8192) || (abs(dy_c) > 8192);
@@ -4360,8 +4361,9 @@ ULONG get_hardware_input(UWORD type)
                 // movement here — otherwise the character would run while the
                 // player browses weapons. R3 isn't reachable in the car.
                 const bool r3_inventory_held = input_btn_held(ACT_FOOT_INVENTORY_GBTN);
-                const SLONG axis_x = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_x_axis_raw(ACT_FOOT_MOVE_GAXIS);
-                const SLONG axis_y = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_y_axis_raw(ACT_FOOT_MOVE_GAXIS);
+                const int move_stick = KEYBINDS_gp_move_stick();
+                const SLONG axis_x = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_x_axis_raw(move_stick);
+                const SLONG axis_y = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_y_axis_raw(move_stick);
 
                 if (input_gamepad_connected()) {
                     // Analog stick mode: pack position into bits 18-31.
@@ -5072,8 +5074,9 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
             // device, so an idle stick on a connected controller doesn't fight
             // keyboard input.
             if (active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE && input_gamepad_connected()) {
-                const SLONG sx = (SLONG)input_stick_x_axis(ACT_FOOT_AIM_LOOK_GAXIS) - 32768;
-                const SLONG sy = (SLONG)input_stick_y_axis(ACT_FOOT_AIM_LOOK_GAXIS) - 32768;
+                const int look_stick = KEYBINDS_gp_look_stick();
+                const SLONG sx = (SLONG)input_stick_x_axis_raw(look_stick) - 32768;
+                const SLONG sy = (SLONG)input_stick_y_axis_raw(look_stick) - 32768;
 
                 if (abs(sy) > STICK_DEAD) {
                     // sy > 0 (stick down) → look UP   (look_pitch += step)

@@ -75,7 +75,11 @@ static void build_defaults_and_migrate(const char* ini_path)
         // menu = menu-navigation virtual-direction threshold (was raw 4096;
         // raised to 0.25 so controller drift doesn't auto-scroll menus).
         // camera_orbit_*: same camera-rotation knobs as [mouse], for the stick.
-        { "gamepad", { { "gameplay_stick_deadzone", 0.25 }, { "menu_stick_deadzone", 0.25 }, { "camera_orbit_sensitivity", 0.4 }, { "camera_orbit_invert_y", false } } },
+        // vibration: master toggle for impact shock & weapon haptic rumble.
+        // adaptive_triggers: DualSense adaptive trigger effects & click-zone fire.
+        // swap_sticks: swap Left/Right stick movement vs camera/aim roles.
+        // icon_style: "auto" | "xbox" | "ps" glyph atlas override for UI prompts.
+        { "gamepad", { { "gameplay_stick_deadzone", 0.25 }, { "menu_stick_deadzone", 0.25 }, { "camera_orbit_sensitivity", 0.4 }, { "camera_orbit_invert_y", false }, { "vibration", true }, { "adaptive_triggers", true }, { "swap_sticks", false }, { "icon_style", "auto" } } },
         // Texture source priority: when a level's bundled .txc clump is open, may
         // a loose .tga of the same page on disk override it?
         // for_levels: level content (world / characters / props) — what custom
@@ -199,6 +203,9 @@ static const ConfigBoolField k_bool_fields[] = {
     { "movie", "play_movie" },
     { "mouse", "camera_orbit_invert_y" },
     { "gamepad", "camera_orbit_invert_y" },
+    { "gamepad", "vibration" },
+    { "gamepad", "adaptive_triggers" },
+    { "gamepad", "swap_sticks" },
     { "textures", "tga_overrides_clump_for_levels" },
     { "textures", "tga_overrides_clump_for_engine_assets" },
 };
@@ -342,6 +349,29 @@ std::string OC_CONFIG_get_string(const char* section, const char* key, const cha
     return def;
 }
 
+bool OC_CONFIG_get_string_list(const char* section, const char* key, std::vector<std::string>& out)
+{
+    if (!section || !key || !g_config.is_object())
+        return false;
+    std::string sec = to_lower(section);
+    auto it = g_config.find(sec);
+    if (it == g_config.end() || !it->is_object())
+        return false;
+    auto jt = it->find(key);
+    if (jt == it->end() || !jt->is_array())
+        return false;
+
+    std::vector<std::string> parsed;
+    parsed.reserve(jt->size());
+    for (const auto& elem : *jt) {
+        if (!elem.is_string())
+            return false;
+        parsed.push_back(elem.get<std::string>());
+    }
+    out = std::move(parsed);
+    return true;
+}
+
 void OC_CONFIG_set_bool(const char* section, const char* key, bool value)
 {
     std::string sec = to_lower(section);
@@ -385,6 +415,22 @@ void OC_CONFIG_set_string(const char* section, const char* key, const char* valu
     if (!g_config.contains(sec) || !g_config[sec].is_object())
         g_config[sec] = json::object();
     g_config[sec][key] = value;
+    config_save();
+}
+
+void OC_CONFIG_set_string_list(const char* section, const char* key, const std::vector<std::string>& values)
+{
+    if (!section || !key)
+        return;
+    std::string sec = to_lower(section);
+    if (!g_config.is_object())
+        g_config = json::object();
+    if (!g_config.contains(sec) || !g_config[sec].is_object())
+        g_config[sec] = json::object();
+    json arr = json::array();
+    for (const auto& s : values)
+        arr.push_back(s);
+    g_config[sec][key] = std::move(arr);
     config_save();
 }
 

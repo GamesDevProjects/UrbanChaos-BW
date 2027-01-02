@@ -7,6 +7,7 @@
 #include "engine/input/gamepad.h" // InputDeviceType
 #include "engine/input/gamepad_globals.h" // active_input_device
 #include "engine/platform/ds_bridge.h" // ds_is_connected
+#include "settings/settings.h" // SETTINGS_get_gamepad_icon_style
 #include "ui/hud/panel.h" // PANEL_draw_quad
 #include "ui/input_glyphs/input_prompt_map.h" // input_glyph_find
 
@@ -159,6 +160,12 @@ void input_glyphs_init(void)
 
 GlyphDevice input_glyph_active_gamepad_device(void)
 {
+    const GamepadIconStyle style = SETTINGS_get_gamepad_icon_style();
+    if (style == GP_ICON_XBOX)
+        return GLYPH_DEV_XBOX;
+    if (style == GP_ICON_PS)
+        return GLYPH_DEV_PS;
+
     if (active_input_device == INPUT_DEVICE_DUALSENSE)
         return GLYPH_DEV_PS;
     if (active_input_device == INPUT_DEVICE_XBOX)

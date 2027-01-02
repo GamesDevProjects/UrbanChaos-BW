@@ -4,6 +4,7 @@
 #include <cfloat> // FLT_MAX
 #include <climits> // INT_MIN / INT_MAX
 #include <string>
+#include <vector>
 
 // OpenChaos config system.
 // Reads/writes OpenChaos.config.json (next to the exe / working directory).
@@ -40,6 +41,11 @@ float OC_CONFIG_get_float(const char* section, const char* key, float def,
 // another type is reset to def and saved.
 std::string OC_CONFIG_get_string(const char* section, const char* key, const char* def);
 
+// Read a string array value. Returns true and populates `out` if the key
+// exists and is a JSON array whose elements are all strings. Returns false
+// without mutating `out` otherwise.
+bool OC_CONFIG_get_string_list(const char* section, const char* key, std::vector<std::string>& out);
+
 // Write a boolean value (as JSON true/false) and immediately flush to disk.
 void OC_CONFIG_set_bool(const char* section, const char* key, bool value);
 
@@ -51,6 +57,9 @@ void OC_CONFIG_set_float(const char* section, const char* key, float value);
 
 // Write a string value and immediately flush to disk.
 void OC_CONFIG_set_string(const char* section, const char* key, const char* value);
+
+// Write a string array value and immediately flush to disk.
+void OC_CONFIG_set_string_list(const char* section, const char* key, const std::vector<std::string>& values);
 
 // Remove a key from a section if present and immediately flush to disk.
 // Returns true if the key was removed, false if the section or key was absent.
