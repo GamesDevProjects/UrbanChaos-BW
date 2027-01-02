@@ -4095,6 +4095,8 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
 #define STEERING_MAX_DELTA 30
 
     const bool gameplay = input_gameplay_enabled();
+    const bool cutscene_frozen = (EWAY_stop_player_moving() != 0);
+    const bool allow_input = !cutscene_frozen;
 
     if (KEYBINDS_is_classic_kbm_active()) {
         // Classic 1999 PC vehicle controls (matches pre-rework commit a8ea442a):
@@ -4124,7 +4126,7 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         if (ctl_accel || ctl_decel)
             veh->DControl |= VEH_FASTER;
 
-        const bool kb_siren = gameplay && !EWAY_stop_player_moving()
+        const bool kb_siren = gameplay && allow_input
             && KEYBINDS_classic_press_pending(KB_CLS_JUMP);
         KEYBINDS_classic_consume(KB_CLS_JUMP);
         KEYBINDS_gp_consume(GP_CAR_SIREN);
@@ -4143,20 +4145,20 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         // Read Accelerate / Reverse / Brake DIRECTLY via KEYBINDS_modern_held
         // as independent vehicle bindings (defaults: W / S / Space; decoupled
         // from on-foot WASD so holding both gas and reverse never cancels on a
-        // shared axis). Gated by input_gameplay_enabled so the F1 debug
-        // modifier suppresses driving.
-        ctl_accel = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_ACCEL);
-        ctl_reverse = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_REVERSE);
-        ctl_brake = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_BRAKE);
+        // shared axis). Gated by input_gameplay_enabled and !EWAY_stop_player_moving
+        // so the F1 debug modifier and frozen cutscenes suppress driving.
+        ctl_accel = allow_input && gameplay && KEYBINDS_modern_held(KB_MOD_CAR_ACCEL);
+        ctl_reverse = allow_input && gameplay && KEYBINDS_modern_held(KB_MOD_CAR_REVERSE);
+        ctl_brake = allow_input && gameplay && KEYBINDS_modern_held(KB_MOD_CAR_BRAKE);
     } else {
         // Gamepad pedals read via live KEYBINDS_gp_* bindings (defaults:
         // R2 gas, L1 brake, L2 reverse). Proportional analog trigger scaling
         // for gas (when GP_CAR_ACCEL is bound to L2/R2) is applied in
         // vehicle.cpp::pedals(). Left/move stick is STEERING ONLY (X axis);
         // stick Y is intentionally ignored for gas/brake.
-        ctl_accel = KEYBINDS_gp_held(GP_CAR_ACCEL);
-        ctl_brake = KEYBINDS_gp_held(GP_CAR_BRAKE);
-        ctl_reverse = KEYBINDS_gp_held(GP_CAR_REVERSE);
+        ctl_accel = allow_input && KEYBINDS_gp_held(GP_CAR_ACCEL);
+        ctl_brake = allow_input && KEYBINDS_gp_held(GP_CAR_BRAKE);
+        ctl_reverse = allow_input && KEYBINDS_gp_held(GP_CAR_REVERSE);
     }
 
     SWORD wSteering = 0;
@@ -4173,21 +4175,23 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         constexpr SWORD KBM_CAR_STEER_RIGHT_FULL = 126;
         constexpr SWORD KBM_CAR_STEER_LEFT_DIAG = -92;
         constexpr SWORD KBM_CAR_STEER_RIGHT_DIAG = 90;
-        const bool steer_left = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_STEER_LEFT);
-        const bool steer_right = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_STEER_RIGHT);
+        const bool steer_left = allow_input && gameplay && KEYBINDS_modern_held(KB_MOD_CAR_STEER_LEFT);
+        const bool steer_right = allow_input && gameplay && KEYBINDS_modern_held(KB_MOD_CAR_STEER_RIGHT);
         const bool single_pedal = (ctl_accel != ctl_reverse);
         if (steer_left && !steer_right)
             wSteering = single_pedal ? KBM_CAR_STEER_LEFT_DIAG : KBM_CAR_STEER_LEFT_FULL;
         else if (steer_right && !steer_left)
             wSteering = single_pedal ? KBM_CAR_STEER_RIGHT_DIAG : KBM_CAR_STEER_RIGHT_FULL;
-    } else {
+    } else if (allow_input) {
         wSteering = input_virtual_axis(input, ACT_CAR_STEER_VAXIS);
         if ((input & (INPUT_MASK_LEFT | INPUT_MASK_RIGHT)) == 0) {
             wSteering = 0;
         }
     }
 
-    if (wCurrentSteering > wSteering) {
+    if (cutscene_frozen) {
+        wCurrentSteering = 0;
+    } else if (wCurrentSteering > wSteering) {
         wCurrentSteering -= STEERING_MAX_DELTA;
         if (wCurrentSteering < wSteering)
             wCurrentSteering = wSteering;
@@ -4207,25 +4211,28 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
     //   Gamepad:        R2=gas, L1=brake, L2=reverse, stick X=steer (Y ignored),
     //                   Triangle=siren.
     //
-    // VEH_FASTER: always-on, unconditionally, no input gating. The flag
-    // historically had keyboard and gamepad binding chords to toggle it,
-    // but in manual testing no perceptible vehicle behavior change was
-    // observed. To avoid wasting a chord (and to free the chord component
-    // keys for the new WASD car layout), the flag is just always set
-    // every tick. If a future audit of vehicle.cpp shows the flag actually
-    // does something undesirable when always-on, gate it here.
-    veh->DControl |= VEH_FASTER;
+    // VEH_FASTER: always-on while player input is allowed (suppressed during
+    // frozen cutscenes so veh->DControl stays zero). The flag historically had
+    // keyboard and gamepad binding chords to toggle it, but in manual testing
+    // no perceptible vehicle behavior change was observed. To avoid wasting a
+    // chord (and to free the chord component keys for the new WASD car layout),
+    // the flag is just always set every active tick. If a future audit of
+    // vehicle.cpp shows the flag actually does something undesirable when
+    // always-on, gate it here.
+    if (allow_input) {
+        veh->DControl |= VEH_FASTER;
 
-    // Set every held control; pedals() resolves the priority brake > reverse
-    // > gas. Setting all bits (rather than an else-if chain) is what makes
-    // simultaneous presses behave: gas+brake -> brake wins, gas+reverse ->
-    // reverse wins (the old else-if let gas mask the brake — BUG-6).
-    if (ctl_accel)
-        veh->DControl |= VEH_ACCEL;
-    if (ctl_reverse)
-        veh->DControl |= VEH_REVERSE;
-    if (ctl_brake)
-        veh->DControl |= VEH_DECEL;
+        // Set every held control; pedals() resolves the priority brake > reverse
+        // > gas. Setting all bits (rather than an else-if chain) is what makes
+        // simultaneous presses behave: gas+brake -> brake wins, gas+reverse ->
+        // reverse wins (the old else-if let gas mask the brake — BUG-6).
+        if (ctl_accel)
+            veh->DControl |= VEH_ACCEL;
+        if (ctl_reverse)
+            veh->DControl |= VEH_REVERSE;
+        if (ctl_brake)
+            veh->DControl |= VEH_DECEL;
+    }
 
     // Siren toggle: edge-triggered via input_frame's sticky press_pending.
     // do_car_input reads VEH_SIREN and calls siren(veh, !veh->Siren) — without
@@ -4248,11 +4255,13 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
     // leak into the first car-entry tick as a spurious toggle.
     {
         // Suppress KBM siren read when F1 debug modifier is held (gameplay-
-        // input gate) or when Classic scheme is selected (gamepad driving under
-        // Classic scheme should never trigger Modern's E siren binding).
+        // input gate), during frozen cutscenes, or when Classic scheme is
+        // selected (gamepad driving under Classic scheme should never trigger
+        // Modern's E siren binding). Always drain press_pending so presses
+        // during a cutscene never leak out when it ends.
         const bool classic_scheme = (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC);
-        const bool kb_siren = !classic_scheme && gameplay && KEYBINDS_modern_press_pending(KB_MOD_CAR_SIREN);
-        const bool pad_siren = KEYBINDS_gp_press_pending(GP_CAR_SIREN);
+        const bool kb_siren = allow_input && !classic_scheme && gameplay && KEYBINDS_modern_press_pending(KB_MOD_CAR_SIREN);
+        const bool pad_siren = allow_input && KEYBINDS_gp_press_pending(GP_CAR_SIREN);
         if (classic_scheme)
             KEYBINDS_classic_consume(KB_CLS_JUMP);
         else

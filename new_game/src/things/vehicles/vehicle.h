@@ -306,6 +306,9 @@ void VEH_find_door(Thing* p_vehicle, SLONG i_am_a_passenger, SLONG* door_x, SLON
 // uc_orig: get_vehicle_driver (fallen/Headers/Vehicle.h)
 Thing* get_vehicle_driver(Thing* p_vehicle);
 
+// Returns true if p_thing is a CLASS_VEHICLE currently driven by a player (PlayerID != 0).
+bool VEH_is_player_driven(Thing* p_thing);
+
 // Initialises per-type crumple zone vertex assignments. Must be called after prims are loaded.
 // uc_orig: VEH_init_vehinfo (fallen/Headers/Vehicle.h)
 void VEH_init_vehinfo();

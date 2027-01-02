@@ -739,8 +739,10 @@ SLONG THING_find_sphere(SLONG pos_x, SLONG pos_y, SLONG pos_z, SLONG radius, THI
                     dist = QDIST3(dx, dy, dz);
 
                     if (dist <= radius) {
-                        if ((!hit_player) && p_thing->Class == CLASS_PERSON && p_thing->Genus.Person->PlayerID && EWAY_stop_player_moving()) {
-                            // Can't find player in cut scene.
+                        const bool is_protected_player = (p_thing->Class == CLASS_PERSON && p_thing->Genus.Person->PlayerID)
+                            || (p_thing->Class == CLASS_VEHICLE && VEH_is_player_driven(p_thing));
+                        if ((!hit_player) && is_protected_player && EWAY_stop_player_moving()) {
+                            // Can't find player or player-driven vehicle in cut scene.
                         } else {
                             if (array_upto < array_size) {
                                 array[array_upto++] = t_index;

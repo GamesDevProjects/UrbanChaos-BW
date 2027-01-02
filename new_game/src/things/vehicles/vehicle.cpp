@@ -47,6 +47,7 @@
 #include "engine/physics/collide.h" // collide_box_with_line, distance_to_line
 
 #include "ai/pcom.h"
+#include "missions/eway.h" // EWAY_stop_player_moving
 
 extern BOOL allow_debug_keys;
 extern SLONG is_person_ko(Thing* p_person);
@@ -372,6 +373,18 @@ bool is_driven_by_player(Thing* p_car)
     }
 
     return false;
+}
+
+// Returns true if p_thing is a CLASS_VEHICLE currently driven by a player (PlayerID != 0).
+bool VEH_is_player_driven(Thing* p_thing)
+{
+    if (!p_thing || p_thing->Class != CLASS_VEHICLE || !p_thing->Genus.Vehicle || !p_thing->Genus.Vehicle->Driver) {
+        return false;
+    }
+
+    Thing* p_driver = TO_THING(p_thing->Genus.Vehicle->Driver);
+    return p_driver && p_driver->Class == CLASS_PERSON && p_driver->Genus.Person
+        && p_driver->Genus.Person->PlayerID != 0;
 }
 
 // Searches two sphere regions in front of the vehicle for persons/vehicles to potentially run over.
@@ -2640,6 +2653,25 @@ static void pedals(Vehicle* veh, VehInfo* vinfo, SLONG velocity, UBYTE& friction
         siren(veh, 0);
         veh->Dir = 0;
         friction -= 4;
+    } else if (is_player && EWAY_stop_player_moving()) {
+        // Frozen cutscene: actively brake a player-driven vehicle smoothly to a
+        // halt without engaging reverse or triggering a brake skid. Strictly
+        // gated on is_player so scripted AI cutscene vehicles keep driving.
+        constexpr UBYTE VEH_CUTSCENE_BRAKE_FRICTION_DROP = 4; // friction 7 -> 3 (7/8 speed per tick)
+        veh->Skid = 0;
+        if (velocity > VEH_STOP_SPEED) {
+            veh->Dir = +1;
+            friction -= VEH_CUTSCENE_BRAKE_FRICTION_DROP;
+            accel = -vinfo->SoftBrake;
+        } else if (velocity < -VEH_STOP_SPEED) {
+            veh->Dir = -1;
+            friction -= VEH_CUTSCENE_BRAKE_FRICTION_DROP;
+            accel = vinfo->SoftBrake;
+        } else {
+            veh->Dir = 0;
+            friction -= VEH_CUTSCENE_BRAKE_FRICTION_DROP;
+            accel = 0;
+        }
     } else if (classic_kbm) {
         constexpr UBYTE VEH_CLASSIC_HARD_BRAKE_FRICTION_DROP = 4;
         constexpr UBYTE VEH_CLASSIC_ENGINE_BRAKE_FRICTION_DROP = 1;
@@ -2862,7 +2894,14 @@ static void do_car_input(Thing* p_thing)
         return;
     }
 
-    steering_wheel(veh, p_thing->Velocity, is_driven_by_player(p_thing));
+    const bool is_player = is_driven_by_player(p_thing);
+    const bool cutscene_freeze = is_player && (EWAY_stop_player_moving() != 0);
+    if (cutscene_freeze) {
+        veh->Steering = 0;
+        veh->DControl = 0;
+    }
+
+    steering_wheel(veh, p_thing->Velocity, is_player);
 
     if (veh->Flags & FLAG_VEH_IN_AIR) {
         // Do nothing while airborne.
@@ -2947,13 +2986,18 @@ static void do_car_input(Thing* p_thing)
             return;
         }
     } else {
-        // Skidding: damp VelX/VelZ directly.
-        veh->VelX = ((SLONG(veh->VelX) << 4) - SLONG(veh->VelX)) >> 4;
-        veh->VelZ = ((SLONG(veh->VelZ) << 4) - SLONG(veh->VelZ)) >> 4;
+        // Skidding: damp VelX/VelZ directly (stronger damping during frozen
+        // cutscenes so a skidding player vehicle decelerates cleanly to a halt).
+        constexpr UBYTE VEH_SKID_DAMP_SHIFT = 4; // normal skid: 15/16 per tick
+        constexpr UBYTE VEH_CUTSCENE_SKID_DAMP_SHIFT = 3; // cutscene brake: 7/8 per tick
+        const UBYTE skid_damp_shift = cutscene_freeze ? VEH_CUTSCENE_SKID_DAMP_SHIFT : VEH_SKID_DAMP_SHIFT;
+
+        veh->VelX = ((SLONG(veh->VelX) << skid_damp_shift) - SLONG(veh->VelX)) >> skid_damp_shift;
+        veh->VelZ = ((SLONG(veh->VelZ) << skid_damp_shift) - SLONG(veh->VelZ)) >> skid_damp_shift;
         if (veh->VelR > 0)
-            veh->VelR = ((SLONG(veh->VelR) << 4) - SLONG(veh->VelR)) >> 4;
+            veh->VelR = ((SLONG(veh->VelR) << skid_damp_shift) - SLONG(veh->VelR)) >> skid_damp_shift;
         else
-            veh->VelR = veh->VelR - (veh->VelR >> 4);
+            veh->VelR = veh->VelR - (veh->VelR >> skid_damp_shift);
 
         if (veh->Steering < 0) {
             if (veh->VelR < 32)
@@ -2994,9 +3038,10 @@ static void do_car_input(Thing* p_thing)
             veh->Skid = 0;
         }
 
-        // Skid ending while still braking (either the brake or reverse key)
-        // keeps decelerating-forward direction; otherwise stopped.
-        veh->Dir = (veh->DControl & (VEH_DECEL | VEH_REVERSE)) ? +1 : 0;
+        // Skid ending while still braking (either the brake or reverse key, or
+        // cutscene freeze while still sliding) keeps decelerating-forward
+        // direction; otherwise stopped.
+        veh->Dir = ((cutscene_freeze && veh->Skid) || (veh->DControl & (VEH_DECEL | VEH_REVERSE))) ? +1 : 0;
 
         veh->Smokin = 1;
     }

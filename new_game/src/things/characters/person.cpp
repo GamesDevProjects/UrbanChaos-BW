@@ -3702,14 +3702,16 @@ void actually_fire_gun(Thing* p_person)
                     p_person,
                     damage);
             } else if (p_target->Class == CLASS_VEHICLE) {
-                extern void VEH_reduce_health(Thing * p_car, Thing * p_person, SLONG damage);
+                if (!(VEH_is_player_driven(p_target) && EWAY_stop_player_moving())) {
+                    extern void VEH_reduce_health(Thing * p_car, Thing * p_person, SLONG damage);
 
-                VEH_reduce_health(
-                    p_target,
-                    p_person,
-                    damage);
+                    VEH_reduce_health(
+                        p_target,
+                        p_person,
+                        damage);
 
-                p_target->Genus.Vehicle->Flags |= FLAG_VEH_SHOT_AT;
+                    p_target->Genus.Vehicle->Flags |= FLAG_VEH_SHOT_AT;
+                }
             } else if (p_target->Class == CLASS_SPECIAL) {
                 // Must be a mine.
                 void special_activate_mine(Thing * p_mine);
@@ -4021,7 +4023,7 @@ SLONG get_persons_best_weapon_with_ammo(Thing* p_person)
 // uc_orig: dont_hurt_target_during_cutscene (fallen/Source/Person.cpp)
 SLONG dont_hurt_target_during_cutscene(Thing* p_person, Thing* p_target)
 {
-    if (!p_person->Genus.Person->PlayerID) {
+    if (!p_person->Genus.Person->PlayerID && p_target) {
         if (p_target->Class == CLASS_PERSON) {
             SLONG dont_shoot_in_a_cutscene = UC_FALSE;
 
@@ -4043,6 +4045,8 @@ SLONG dont_hurt_target_during_cutscene(Thing* p_person, Thing* p_target)
             if (dont_shoot_in_a_cutscene && EWAY_stop_player_moving()) {
                 return UC_TRUE;
             }
+        } else if (VEH_is_player_driven(p_target) && EWAY_stop_player_moving()) {
+            return UC_TRUE;
         }
     }
 
@@ -4135,14 +4139,10 @@ void set_person_shoot(Thing* p_person, UWORD shoot_target)
             Thing* p_target;
             p_target = TO_THING(p_person->Genus.Person->Target);
 
-            if (p_target->Class == CLASS_VEHICLE) {
-                if (p_target->State == STATE_DEAD) {
-                    p_person->Genus.Person->Target = NULL;
-                }
-            } else {
-                if (dont_hurt_target_during_cutscene(p_person, p_target)) {
-                    return;
-                }
+            if (p_target->Class == CLASS_VEHICLE && p_target->State == STATE_DEAD) {
+                p_person->Genus.Person->Target = NULL;
+            } else if (dont_hurt_target_during_cutscene(p_person, p_target)) {
+                return;
             }
         }
     }
@@ -4227,6 +4227,11 @@ void set_person_shoot(Thing* p_person, UWORD shoot_target)
                             return;
                         }
                     }
+                }
+
+                if (dont_hurt_target_during_cutscene(p_person, p_target)) {
+                    // Cutscene active — don't shoot player, follower, or player-driven vehicle.
+                    return;
                 }
             }
         }

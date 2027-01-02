@@ -6352,28 +6352,37 @@ void PCOM_process_snipe(Thing* p_person)
             }
         } else {
             if (PCOM_get_dist_between(p_person, p_target) < 0x600 && can_a_see_b(p_person, p_target)) {
-                SLONG shoot_time;
+                const bool hold_fire_for_cutscene = EWAY_stop_player_moving()
+                    && ((p_target->Class == CLASS_PERSON && p_target->Genus.Person->PlayerID != 0)
+                        || VEH_is_player_driven(p_target));
 
-                shoot_time = PCOM_get_duration(get_rate_of_fire(p_person));
-                shoot_time -= PCOM_get_duration100(GET_SKILL(p_person) << 2);
-
-                if (p_person->Genus.Person->pcom_ai_counter > shoot_time || p_person->Genus.Person->pcom_ai == PCOM_AI_SHOOT_DEAD) {
-                    if (p_person->Genus.Person->Ammo == 0) {
-                        // Dry fire -- play click then holster.
-                        set_person_shoot(p_person, 1);
-
-                        PCOM_set_person_move_gun_away(p_person);
-
-                        p_person->Genus.Person->pcom_ai_substate = PCOM_AI_SUBSTATE_NOMOREAMMO;
-                    } else {
-                        // Fire!
-                        p_person->Genus.Person->Target = THING_NUMBER(p_target);
-                        PCOM_set_person_move_shoot(p_person);
-
-                        p_person->Genus.Person->pcom_ai_counter = 0;
-                    }
+                if (hold_fire_for_cutscene) {
+                    // Cutscene active -- hold fire on the player or player-driven vehicle.
+                    p_person->Genus.Person->pcom_ai_counter = 0;
                 } else {
-                    p_person->Genus.Person->pcom_ai_counter += PCOM_TICKS_PER_TURN * TICK_RATIO >> TICK_SHIFT;
+                    SLONG shoot_time;
+
+                    shoot_time = PCOM_get_duration(get_rate_of_fire(p_person));
+                    shoot_time -= PCOM_get_duration100(GET_SKILL(p_person) << 2);
+
+                    if (p_person->Genus.Person->pcom_ai_counter > shoot_time || p_person->Genus.Person->pcom_ai == PCOM_AI_SHOOT_DEAD) {
+                        if (p_person->Genus.Person->Ammo == 0) {
+                            // Dry fire -- play click then holster.
+                            set_person_shoot(p_person, 1);
+
+                            PCOM_set_person_move_gun_away(p_person);
+
+                            p_person->Genus.Person->pcom_ai_substate = PCOM_AI_SUBSTATE_NOMOREAMMO;
+                        } else {
+                            // Fire!
+                            p_person->Genus.Person->Target = THING_NUMBER(p_target);
+                            PCOM_set_person_move_shoot(p_person);
+
+                            p_person->Genus.Person->pcom_ai_counter = 0;
+                        }
+                    } else {
+                        p_person->Genus.Person->pcom_ai_counter += PCOM_TICKS_PER_TURN * TICK_RATIO >> TICK_SHIFT;
+                    }
                 }
 
                 // Track target while aiming.
