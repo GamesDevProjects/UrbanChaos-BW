@@ -1,4 +1,4 @@
--- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.12.1 manifest
+-- Urban Chaos (OpenChaos: Basov Works) - Universal BWLauncher v1.12.2 manifest
 -- Hub manifest, Additional Materials, clean-English base validator, Screen 0 Setup Wizard,
 -- Localizations Content Manager (native split text/voice + Voice-Only Import wizard),
 -- and Achievements showcase screen.
@@ -2568,7 +2568,7 @@ return {
   id = "urban-chaos-bw",
   title = "URBAN CHAOS",
   window_title = "Urban Chaos: Basov Works",
-  version = "1.0.2-gd.21",
+  version = "1.0.2-gd.22",
   min_launcher_version = "1.12.0",
 
   detect_lang = function()
