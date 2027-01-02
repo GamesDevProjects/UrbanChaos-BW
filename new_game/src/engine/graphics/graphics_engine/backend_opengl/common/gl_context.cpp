@@ -3,6 +3,9 @@
 #include "engine/graphics/graphics_engine/backend_opengl/common/gl_context.h"
 #include "engine/graphics/graphics_engine/backend_opengl/common/glad/include/glad/gl.h"
 #include "engine/platform/sdl3_bridge.h"
+#if OC_ENABLE_TEST_SUITE
+#include "testing/test_runner.h"
+#endif
 
 #include <stdio.h>
 
@@ -55,7 +58,12 @@ bool gl_context_create(int32_t width, int32_t height, bool vsync_enabled)
         fprintf(stderr, "OpenGL swap interval: unknown\n");
 
     // Show the window now that GL is ready.
+#if OC_ENABLE_TEST_SUITE
+    if (!TEST_RUNNER_is_hidden())
+        sdl3_window_show();
+#else
     sdl3_window_show();
+#endif
 
     // Use actual drawable size for the viewport (may differ from window size on HiDPI).
     int draw_w, draw_h;

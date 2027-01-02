@@ -102,6 +102,13 @@
 #include "engine/input/keyboard.h" // Keys, KB_*
 #include "engine/input/keyboard_globals.h"
 #include "engine/input/input_frame.h"
+#if OC_ENABLE_TEST_SUITE
+#include "engine/audio/mfx.h"
+#include "engine/input/mouse_capture.h"
+#include "keybinds/keybinds.h"
+#include "testing/test_runner.h"
+#include "ui/frontend/startscr_globals.h"
+#endif
 
 #include <math.h>
 #include <string.h> // strstr
@@ -277,7 +284,12 @@ void game_startup(void)
 
     // Play intro FMV (Eidos, Mucky Foot, intro) — skippable, respects play_movie config.
     // Must be after gamepad_init so DualSense is initialized for skip.
-    if (!EXTRA_MISSIONS_cli_pending()) {
+    bool skip_intro = EXTRA_MISSIONS_cli_pending();
+#if OC_ENABLE_TEST_SUITE
+    if (TEST_RUNNER_active())
+        skip_intro = true;
+#endif
+    if (!skip_intro) {
         extern void video_play_intro(void);
         video_play_intro();
     }
@@ -484,6 +496,30 @@ void game_fini(void)
 void game(void)
 {
     game_startup();
+
+#if OC_ENABLE_TEST_SUITE
+    if (TEST_RUNNER_active()) {
+        mouse_capture_set_suppressed(true);
+        extern void NIGHT_init();
+        NIGHT_init();
+        MFX_load_wave_list();
+        if (TEST_RUNNER_record_av_enabled()) {
+            MFX_set_volumes_float(1.0f, 0.35f, 0.0f);
+        } else if (TEST_RUNNER_is_muted() && !MFX_is_loopback_active()) {
+            MFX_set_volumes_float(0.0f, 0.0f, 0.0f);
+        }
+        if (!EXTRA_MISSIONS_try_cli_launch()) {
+            strncpy(STARTSCR_mission, TEST_RUNNER_mission_path(), 255);
+            STARTSCR_mission[255] = '\0';
+        }
+        go_into_game = UC_TRUE;
+        GAME_STATE = GS_PLAY_GAME;
+        if (SHELL_ACTIVE)
+            game_loop();
+        game_shutdown();
+        return;
+    }
+#endif
 
     while (SHELL_ACTIVE && GAME_STATE) {
         game_attract_mode();
@@ -917,6 +953,20 @@ round_again:;
         extern void envmap_specials(void);
         envmap_specials();
 
+#if OC_ENABLE_TEST_SUITE
+        if (TEST_RUNNER_active()) {
+            mouse_capture_set_suppressed(true);
+            if (TEST_RUNNER_record_av_enabled()) {
+                MFX_set_volumes_float(1.0f, 0.35f, 0.0f);
+            } else if (TEST_RUNNER_is_muted() && !MFX_is_loopback_active()) {
+                MFX_set_volumes_float(0.0f, 0.0f, 0.0f);
+            }
+            KEYBINDS_set_scheme(CONTROL_SCHEME_MODERN);
+            KEYBINDS_reset_modern();
+            TEST_RUNNER_on_level_loaded();
+        }
+#endif
+
         // High-resolution frame timing. SDL_GetTicks() (integer ms) was
         // quantizing frame_dt_ms to 1ms steps, which at high FPS (>100)
         // produced visible alpha-jitter in render-interp (camera tremor
@@ -959,21 +1009,38 @@ round_again:;
             PERF_FRAME_BEGIN();
 
             {
-                uint64_t now_pc = sdl3_get_performance_counter();
-                double frame_dt_ms = double(now_pc - prev_frame_pc) * 1000.0 / perf_freq_d;
-                if (frame_dt_ms > FRAME_DT_MAX_MS)
-                    frame_dt_ms = FRAME_DT_MAX_MS;
-                prev_frame_pc = now_pc;
-                physics_acc_ms += frame_dt_ms;
-                // Publish wall-clock dt for render-side effects (rain
-                // density, per-puddle drip spawn) — see g_frame_dt_ms.
-                g_frame_dt_ms = float(frame_dt_ms);
-                // Tick the 30 Hz visual cadence counter for GAME_TURN-
-                // gated visuals (siren flash, wheel rotation, etc.) —
-                // see VISUAL_TURN.
-                visual_turn_tick(g_frame_dt_ms);
+#if OC_ENABLE_TEST_SUITE
+                if (TEST_RUNNER_active()) {
+                    const double frame_dt_ms = 50.0;
+                    physics_acc_ms = 50.0;
+                    g_frame_dt_ms = 50.0f;
+                    visual_turn_tick(g_frame_dt_ms);
+                    EWAY_tutorial_string = NULL;
+                } else
+#endif
+                {
+                    uint64_t now_pc = sdl3_get_performance_counter();
+                    double frame_dt_ms = double(now_pc - prev_frame_pc) * 1000.0 / perf_freq_d;
+                    if (frame_dt_ms > FRAME_DT_MAX_MS)
+                        frame_dt_ms = FRAME_DT_MAX_MS;
+                    prev_frame_pc = now_pc;
+                    physics_acc_ms += frame_dt_ms;
+                    // Publish wall-clock dt for render-side effects (rain
+                    // density, per-puddle drip spawn) — see g_frame_dt_ms.
+                    g_frame_dt_ms = float(frame_dt_ms);
+                    // Tick the 30 Hz visual cadence counter for GAME_TURN-
+                    // gated visuals (siren flash, wheel rotation, etc.) —
+                    // see VISUAL_TURN.
+                    visual_turn_tick(g_frame_dt_ms);
+                }
             }
 
+#if OC_ENABLE_TEST_SUITE
+            if (TEST_RUNNER_active()) {
+                GAME_STATE = GS_PLAY_GAME;
+                TEST_RUNNER_before_tick();
+            } else
+#endif
             if (!exit_game_loop && !input_debug_is_active()) {
                 exit_game_loop = GAMEMENU_process();
             }
@@ -1589,6 +1656,56 @@ round_again:;
 
             SLONG i_want_to_exit = UC_FALSE;
 
+#if OC_ENABLE_TEST_SUITE
+            if (TEST_RUNNER_active()) {
+                handle_sfx();
+                TEST_RUNNER_after_tick();
+
+                const bool wants_av = TEST_RUNNER_wants_av_record();
+                const bool wants_capture = TEST_RUNNER_wants_capture();
+                const bool wants_render = wants_capture || TEST_RUNNER_wants_render();
+                extern void AENG_set_render_pass(bool active);
+                if (wants_av) {
+                    // 60 fps AV capture: 3 interpolated sub-frames per 50ms physics tick,
+                    // paired with 735 stereo audio samples per frame (2205 / tick = 44100 Hz).
+                    for (int sub = 0; sub < 3; ++sub) {
+                        g_render_alpha = float(sub + 1) / 3.0f;
+                        draw_screen();
+                        OVERLAY_handle();
+                        TEST_RUNNER_capture_av_frame(sub);
+                        if (sub == 2 && wants_capture)
+                            TEST_RUNNER_capture_frame();
+                        screen_flip();
+                        AENG_set_render_pass(false);
+                    }
+                } else {
+                    TEST_RUNNER_advance_idle_audio();
+                    if (wants_render) {
+                        g_render_alpha = 1.0f;
+                        draw_screen();
+                        OVERLAY_handle();
+                        if (wants_capture)
+                            TEST_RUNNER_capture_frame();
+                        screen_flip();
+                        AENG_set_render_pass(false);
+                    }
+                }
+
+                if (TEST_RUNNER_needs_level_reload()) {
+                    GAME_STATE = GS_REPLAY;
+                    break;
+                }
+                if (TEST_RUNNER_finished()) {
+                    TEST_RUNNER_write_results();
+                    GAME_STATE = 0;
+                    break;
+                }
+                GAME_STATE = GS_PLAY_GAME;
+                PERF_FRAME_END();
+                continue;
+            }
+#endif
+
             // input_debug_render, debug_help_render, CONSOLE_draw,
             // GAMEMENU_draw, PANEL_fadeout_draw moved to
             // ui_render_post_composition — they run after composition_blit
@@ -1775,6 +1892,12 @@ round_again:;
         }
 
         NET_PERSON(0) = NULL;
+
+#if OC_ENABLE_TEST_SUITE
+        if (TEST_RUNNER_active()) {
+            return 1;
+        }
+#endif
 
         if (GAME_STATE == GS_LEVEL_WON) {
             FRONTEND_level_won();

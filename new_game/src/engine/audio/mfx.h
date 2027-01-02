@@ -111,4 +111,9 @@ SLONG MFX_voice_still_playing(UWORD channel_id, ULONG wave);
 // PLAYCUTS_Play loop) so cinematics breathe consistently across the game.
 constexpr uint64_t MFX_CUTSCENE_VOICE_TAIL_MS = 500;
 
+#if OC_ENABLE_TEST_SUITE
+bool MFX_is_loopback_active(void);
+void MFX_render_loopback_samples(short* dst_interleaved_stereo, int num_sample_frames);
+#endif
+
 #endif // ENGINE_AUDIO_MFX_H

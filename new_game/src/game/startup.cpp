@@ -10,6 +10,9 @@
 #include "game/game.h" // game
 #include "game/missing_resources.h" // MISSING_RESOURCES_present
 #include "missions/extra_missions.h" // EXTRA_MISSIONS_parse_cli
+#if OC_ENABLE_TEST_SUITE
+#include "testing/test_runner.h"
+#endif
 
 // uc_orig: main (fallen/Source/Main.cpp)
 // Application startup. Called via MF_main() (the MFStdLib macro renames main to MF_main
@@ -31,6 +34,10 @@ SLONG main(UWORD argc, char* argv[])
     // once the renderer is up (see game_startup).
     if (!MISSING_RESOURCES_present())
         OC_CONFIG_set_persistence(false);
+#if OC_ENABLE_TEST_SUITE
+    if (TEST_RUNNER_active())
+        OC_CONFIG_set_persistence(false);
+#endif
 
     ENV_load("config.ini");
 
@@ -40,6 +47,11 @@ SLONG main(UWORD argc, char* argv[])
         game();
     }
     ResetHost();
+
+#if OC_ENABLE_TEST_SUITE
+    if (TEST_RUNNER_active())
+        return TEST_RUNNER_exit_code();
+#endif
 
     return EXIT_SUCCESS;
 }

@@ -17,6 +17,11 @@
 #include "debug_config.h" // OC_DEBUG_SOUND_DISABLED
 #include "localization/localization.h"
 #include "missions/extra_missions.h"
+#if OC_ENABLE_TEST_SUITE
+#include "testing/test_runner.h"
+static bool s_mfx_loopback_active = false;
+static LPALCRENDERSAMPLESSOFT s_alcRenderSamplesSOFT = nullptr;
+#endif
 
 // uc_orig: GetFullName (fallen/DDLibrary/Source/MFX.cpp)
 static char* GetFullName(char* fname);
@@ -50,8 +55,43 @@ extern CBYTE* sound_list[];
 // uc_orig: MFX_init (fallen/DDLibrary/Source/MFX.cpp)
 void MFX_init()
 {
+#if OC_ENABLE_TEST_SUITE
+    s_mfx_loopback_active = false;
+    s_alcRenderSamplesSOFT = nullptr;
+    alDevice = nullptr;
+    alContext = nullptr;
+    if (TEST_RUNNER_use_audio_loopback()) {
+        auto p_open = (LPALCLOOPBACKOPENDEVICESOFT)alcGetProcAddress(nullptr, "alcLoopbackOpenDeviceSOFT");
+        auto p_render = (LPALCRENDERSAMPLESSOFT)alcGetProcAddress(nullptr, "alcRenderSamplesSOFT");
+        if (p_open && p_render) {
+            alDevice = p_open(nullptr);
+            if (alDevice) {
+                ALCint attrs[] = {
+                    ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT,
+                    ALC_FORMAT_TYPE_SOFT, ALC_SHORT_SOFT,
+                    ALC_FREQUENCY, 44100,
+                    0
+                };
+                alContext = alcCreateContext(alDevice, attrs);
+                if (alContext) {
+                    s_mfx_loopback_active = true;
+                    s_alcRenderSamplesSOFT = p_render;
+                    fprintf(stderr, "[test_runner] OpenAL Soft loopback device active (44100 Hz stereo 16-bit)\n");
+                } else {
+                    alcCloseDevice(alDevice);
+                    alDevice = nullptr;
+                }
+            }
+        }
+    }
+    if (!alDevice) {
+        alDevice = alcOpenDevice(nullptr);
+        alContext = alcCreateContext(alDevice, nullptr);
+    }
+#else
     alDevice = alcOpenDevice(nullptr);
     alContext = alcCreateContext(alDevice, nullptr);
+#endif
     alcMakeContextCurrent(alContext);
 
     // 3D sources attenuate with the clamped inverse-distance curve — the OpenAL
@@ -1141,3 +1181,17 @@ void MFX_QUICK_wait()
         sdl3_delay_ms(1);
     MFX_QUICK_stop();
 }
+
+#if OC_ENABLE_TEST_SUITE
+bool MFX_is_loopback_active(void)
+{
+    return s_mfx_loopback_active && alDevice != nullptr && s_alcRenderSamplesSOFT != nullptr;
+}
+
+void MFX_render_loopback_samples(short* dst_interleaved_stereo, int num_sample_frames)
+{
+    if (!MFX_is_loopback_active() || !dst_interleaved_stereo || num_sample_frames <= 0)
+        return;
+    s_alcRenderSamplesSOFT(alDevice, dst_interleaved_stereo, num_sample_frames);
+}
+#endif

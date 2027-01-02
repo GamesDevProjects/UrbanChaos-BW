@@ -98,6 +98,11 @@ option(ENABLE_ASAN "Enable AddressSanitizer (heap overflow detection)" OFF)
 option(DEAD_CODE_REPORT "Print dropped (dead) sections during link" OFF)
 
 # ---------------------------------------------------------------------------
+# Optional: deterministic in-engine test suite (only on test/harness branch)
+# ---------------------------------------------------------------------------
+option(OC_ENABLE_TEST_SUITE "Enable deterministic in-engine test suite" OFF)
+
+# ---------------------------------------------------------------------------
 # DualSense backend
 # ---------------------------------------------------------------------------
 # libDualsense itself lives at repo root as an independent static library
@@ -693,6 +698,22 @@ set(SOURCES_NEW
     src/game/debug_timing_overlay.cpp
 )
 
+if(OC_ENABLE_TEST_SUITE)
+    list(APPEND SOURCES_NEW
+        src/testing/test_runner.cpp
+    )
+    execute_process(
+        COMMAND git rev-parse --short HEAD
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..
+        OUTPUT_VARIABLE OC_TEST_GIT_COMMIT_RAW
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(NOT OC_TEST_GIT_COMMIT_RAW)
+        set(OC_TEST_GIT_COMMIT_RAW "unknown")
+    endif()
+endif()
+
 # ---------------------------------------------------------------------------
 # Target
 # ---------------------------------------------------------------------------
@@ -796,6 +817,12 @@ target_compile_definitions(OpenChaos PRIVATE
     $<$<CONFIG:Release>:_RELEASE>
     $<$<CONFIG:Release>:FINAL>
 )
+if(OC_ENABLE_TEST_SUITE)
+    target_compile_definitions(OpenChaos PRIVATE
+        OC_ENABLE_TEST_SUITE=1
+        OC_TEST_GIT_COMMIT="${OC_TEST_GIT_COMMIT_RAW}"
+    )
+endif()
 # MSVC CRT warnings — Windows only
 if(WIN32)
     target_compile_definitions(OpenChaos PRIVATE _CRT_SECURE_NO_WARNINGS)

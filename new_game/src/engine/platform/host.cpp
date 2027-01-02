@@ -33,6 +33,9 @@
 #include "engine/platform/uc_common.h"
 #include "keybinds/keybinds.h" // KEYBINDS_init
 #include "settings/settings.h" // SETTINGS_get_exclusive_fullscreen, SETTINGS_get_borderless_live
+#if OC_ENABLE_TEST_SUITE
+#include "testing/test_runner.h"
+#endif
 
 // Forward declaration for best-found device initialisation.
 void init_best_found(void);
@@ -675,11 +678,18 @@ void HOST_fatal_error(const char* reason)
 
 int HOST_run(int argc_in, char* argv_in[])
 {
+#if OC_ENABLE_TEST_SUITE
+    TEST_RUNNER_parse_cli(argc_in, argv_in);
+    const bool test_suite_active = TEST_RUNNER_active();
+#else
+    const bool test_suite_active = false;
+#endif
+
     // Single-instance guard: if another copy is already running, exit silently
     // (no window, no message, no logs) before touching anything else. Returning
     // here happens before atexit/crash handlers are registered, so a blocked
     // second launch leaves no trace.
-    if (!single_instance_acquire())
+    if (!test_suite_active && !single_instance_acquire())
         return 0;
 
     // Timestamp at the very start of stderr (redirected to stderr.log by Makefile)
@@ -708,6 +718,16 @@ int HOST_run(int argc_in, char* argv_in[])
     win_disable_accessibility_shortcuts();
 
     parse_display_cli(argc_in, argv_in);
+#if OC_ENABLE_TEST_SUITE
+    if (test_suite_active) {
+        if (s_cli_fullscreen_override < 0)
+            s_cli_fullscreen_override = 0;
+        if (s_cli_width_override <= 0)
+            s_cli_width_override = 800;
+        if (s_cli_height_override <= 0)
+            s_cli_height_override = 600;
+    }
+#endif
     init_best_found();
 
     const int rc = MF_main((UWORD)argc_in, argv_in);
