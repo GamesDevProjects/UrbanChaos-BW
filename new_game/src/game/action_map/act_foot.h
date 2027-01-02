@@ -9,29 +9,32 @@
 // ESC → open pause menu lives in act_menu.h (ACT_MENU_TOGGLE_PAUSE_*) — it's
 // a menu-context action triggered from gameplay, the menu owns the binding.
 //
-// Analog stick axes ARE wrapped in ACT_*_GAXIS constants (below): the ACT
-// constant is passed as the stick-id argument to input_stick_x_axis /
-// input_stick_y_axis, so a rebind is one edit and every reaction site is
-// found by searching the ACT name.
+// Analog stick roles are queried live via KEYBINDS_gp_move_stick() and
+// KEYBINDS_gp_look_stick() (honoring Settings -> Controls -> Swap Sticks),
+// passed to input_stick_x_axis_raw / input_stick_y_axis_raw. The ACT_*_GAXIS
+// constants below are kept as default reference constants only.
 //
 // Mouse motion is read by the single paramless call input_mouse_consume_rel
 // (dx+dy at once) — no per-axis argument to bind, so it has no ACT_*_MAXIS
-// constant; it's documented in prose at the camera-look section below. The L2
-// trigger is read via input_trigger_raw(ACT_FOOT_TACTICAL_MODE_GTRIG).
+// constant; it's documented in prose at the camera-look section below.
 //
 // Naming rules, prefix table, suffix table → see
 //   archive/new_game_devlog/input_system/action_map/rules.md
 // Step plan (this header is populated in step 3c.5) → see
 //   archive/new_game_devlog/input_system/action_map/plan.md
 //
-// NOTE (rebindable KBM controls): live gameplay keyboard & mouse bindings
-// (both Modern and Classic 1999 schemes) are now owned by
-//   new_game/src/keybinds/keybinds_core.cpp (KEYBINDS_modern_* / KEYBINDS_classic_*).
-// The rebindable ACT_FOOT_*_KKEY and ACT_FOOT_*_MBTN constants below are kept
-// as Modern default reference constants only — changing them does not change
-// live gameplay bindings. Fixed non-rebindable KKEYs (ACT_FOOT_INVENTORY_KKEY
-// for legacy SELECT, ACT_FOOT_OPEN_DEV_CONSOLE_KKEY) and all gamepad/virtual-
-// axis constants (*_GBTN, *_GTRIG, *_GAXIS, *_VAXIS) remain live.
+// NOTE (rebindable KBM & Gamepad controls):
+//   - Live gameplay keyboard & mouse bindings (Modern & Classic 1999) are
+//     owned by new_game/src/keybinds/keybinds_core.cpp (KEYBINDS_modern_* /
+//     KEYBINDS_classic_*).
+//   - Live Modern gamepad gameplay bindings (14 On-Foot actions, including
+//     5 custom weapon groups) and Swap Sticks roles are owned by
+//     new_game/src/keybinds/keybinds_gamepad.cpp (KEYBINDS_gp_*).
+// The rebindable ACT_FOOT_*_KKEY, *_MBTN, *_GBTN, *_GTRIG, and *_GAXIS
+// constants below are kept as default reference constants only — changing them
+// does not change live gameplay bindings. Fixed non-rebindable constants
+// (ACT_FOOT_START_GBTN, ACT_FOOT_CHEAT_*, ACT_FOOT_INVENTORY_KKEY,
+// ACT_FOOT_OPEN_DEV_CONSOLE_KKEY, and *_VAXIS) remain live.
 //
 // Device codes used as values (KKEY_*, GBTN_*, GTRIG_*, MAXIS_*, ...) live in
 //   new_game/src/game/action_map/input_codes.h
@@ -53,10 +56,9 @@ constexpr int ACT_FOOT_MOVE_BACKWARD_KKEY = KKEY_S;
 constexpr int ACT_FOOT_MOVE_LEFT_KKEY = KKEY_A;
 constexpr int ACT_FOOT_MOVE_RIGHT_KKEY = KKEY_D;
 
-// Gamepad left stick = analog on-foot movement (direction + magnitude).
-// Passed as the stick-id arg to input_stick_x_axis_raw / input_stick_y_axis_raw
-// in input_actions.cpp::get_hardware_input (packs into the movement word) and
-// in the STATE_DANGLING side-step classifier.
+// Default reference constant for on-foot movement stick. Live reads use
+// KEYBINDS_gp_move_stick() (honoring Swap Sticks) passed to
+// input_stick_x_axis_raw / input_stick_y_axis_raw in input_actions.cpp.
 constexpr int ACT_FOOT_MOVE_GAXIS = GAXIS_LEFT;
 
 // On-foot movement-intent vector, read back from the packed input word via
@@ -80,11 +82,13 @@ constexpr int ACT_FOOT_MOVE_Y_VAXIS = VAXIS_Y;
 // removed (was Z) — punch is mouse-only on keyboard layout.
 // KICK: RMB (mouse) + gamepad R1. KKEY binding removed (was X).
 // The old single ACTION button was split into three (OpenChaos):
-//   SPRINT  — hold while running to sprint. Keyboard Left Shift / gamepad Circle.
-//   STEALTH — hold to crouch (stealth pose). Keyboard C / gamepad Triangle.
+//   SPRINT  — hold while running to sprint (KBM Left Shift) or press/hold while
+//             running on gamepad (default L3/LS, rebindable via GP_FOOT_SPRINT).
+//   STEALTH — hold to crouch (stealth pose). Keyboard C / gamepad Triangle (Y).
 //   USE     — the interaction multitool (get in/out of vehicle, pick up, search,
-//             arrest, levers, grapple, ...). Keyboard F / gamepad Square.
-// SPRINT keeps Circle's widget-CANCEL role (back out of in-game forms).
+//             arrest, levers, grapple, ...). Keyboard F / gamepad Square (X).
+// In-game legacy forms (widget.cpp) read ACT_MENU_CANCEL_GBTN directly rather
+// than gameplay INPUT_MASK_* bits.
 // JUMP: keyboard SPACE + Cross/A.
 
 // Default Modern combat/movement keys (live bindings owned by src/keybinds/keybinds_core.cpp).
@@ -93,15 +97,18 @@ constexpr int ACT_FOOT_STEALTH_KKEY = KKEY_C;
 constexpr int ACT_FOOT_USE_KKEY = KKEY_F;
 constexpr int ACT_FOOT_JUMP_KKEY = KKEY_SPACE;
 
+// Default Modern gamepad combat/movement buttons (live bindings owned by
+// src/keybinds/keybinds_gamepad.cpp via KEYBINDS_gp_*). ACT_FOOT_CANCEL_GBTN is
+// obsolete and no longer read in gameplay (widget.cpp reads ACT_MENU_CANCEL_GBTN).
 constexpr int ACT_FOOT_JUMP_GBTN = GBTN_SOUTH; // DS: Cross, Xbox: A
 constexpr int ACT_FOOT_SPRINT_GBTN = GBTN_L3; // DS: L3, Xbox: LS (press while running)
-constexpr int ACT_FOOT_CANCEL_GBTN = GBTN_EAST; // DS: Circle, Xbox: B (widget-UI cancel)
+constexpr int ACT_FOOT_CANCEL_GBTN = GBTN_EAST; // obsolete legacy constant (unused)
 constexpr int ACT_FOOT_STEALTH_GBTN = GBTN_NORTH; // DS: Triangle, Xbox: Y
 constexpr int ACT_FOOT_USE_GBTN = GBTN_WEST; // DS: Square, Xbox: X
 constexpr int ACT_FOOT_KICK_GBTN = GBTN_R1; // DS: R1, Xbox: RB
 
-// Analog R2 trigger drives the punch / shoot path (weapon_feel). Read as
-// input_trigger_raw(GTRIG_R2) inside get_hardware_input.
+// Default Modern punch/shoot trigger (live binding owned by keybinds_gamepad.cpp
+// via GP_FOOT_PUNCH / KEYBINDS_gp_trigger_code).
 constexpr int ACT_FOOT_PUNCH_GTRIG = GTRIG_R2;
 
 // Default Modern mouse-button bindings for combat. Live bindings are owned by
@@ -124,21 +131,20 @@ constexpr int ACT_FOOT_KICK_MBTN = MBTN_RIGHT;
 // direction source) is deferred (see keyboard_mouse_layout.md "что делаем
 // в конце").
 
+// Default Modern tactical-mode trigger (live binding owned by keybinds_gamepad.cpp
+// via GP_FOOT_TACTICAL / KEYBINDS_gp_trigger_code).
 constexpr int ACT_FOOT_TACTICAL_MODE_GTRIG = GTRIG_L2;
 // Default Modern key (live binding owned by src/keybinds/keybinds_core.cpp).
 constexpr int ACT_FOOT_TACTICAL_MODE_KKEY = KKEY_LEFT_CONTROL;
 
-// ---- Weapon: select-next + inventory scroll (R3 / MMB / wheel) --------------
-// R3 (gamepad) and middle mouse (KBM) switch to the next weapon in the dedicated
-// R3 cycle order (empty firearms skipped). R3 also acts as a modifier: holding
-// R3 + D-pad ↑/↓ scrolls the inventory popup (and then the R3 release does NOT
-// fire the switch — see process_controls). Mouse wheel scrolls the popup
-// directly. INPUT_MASK_SELECT is still set from R3/Tab hold in
-// get_hardware_input for the car-siren / cutscene-skip / map-quit paths.
-// All read in game_tick.cpp::process_controls.
+// ---- Weapon: select-next + inventory scroll (Next Weapon / MMB / wheel) -----
+// Live gamepad Next Weapon binding is GP_FOOT_WEAPON_NEXT (default R3) in
+// src/keybinds/keybinds_gamepad.cpp; holding it + D-Pad Up/Down scrolls the
+// inventory popup without hijacking the movement stick. ACT_FOOT_INVENTORY_KKEY
+// remains a fixed legacy KBM SELECT mask key.
 
-constexpr int ACT_FOOT_INVENTORY_KKEY = KKEY_TAB; // fixed legacy SELECT mask (car/map/skip)
-constexpr int ACT_FOOT_INVENTORY_GBTN = GBTN_R3; // DS: R3, Xbox: RSB
+constexpr int ACT_FOOT_INVENTORY_KKEY = KKEY_TAB; // fixed legacy SELECT mask (map/skip)
+constexpr int ACT_FOOT_INVENTORY_GBTN = GBTN_R3; // default reference only (live: GP_FOOT_WEAPON_NEXT)
 // Default Modern next-weapon bind (live binding owned by src/keybinds/keybinds_core.cpp).
 constexpr int ACT_FOOT_WEAPON_SELECT_MBTN = MBTN_MIDDLE;
 
@@ -156,31 +162,31 @@ constexpr int ACT_FOOT_WEAPON_SHOTGUN_KKEY = KKEY_3;
 constexpr int ACT_FOOT_WEAPON_GRENADE_KKEY = KKEY_4;
 constexpr int ACT_FOOT_WEAPON_MELEE_KKEY = KKEY_GRAVE;
 
-// ---- Weapon select: D-pad on gamepad ---------------------------------------
-// Direct weapon select via D-pad (only when R3 is NOT held — R3+↑/↓ is the
-// inventory scroll instead). Read in game_tick.cpp::process_controls, gated by
-// !cheat_combo_active so the cheat-direction selector (Select + L1 + L2 + DPad)
-// doesn't double-fire weapon switch.
-//   ↑ pistol, ← AK47, → shotgun, ↓ melee toggle, ↑+→ (diagonal) grenade.
+// ---- Weapon select: legacy D-pad reference constants ------------------------
+// Live gamepad weapon switching uses the 5 customizable weapon groups
+// (GP_FOOT_WEAPON_GROUP_1..5) owned by src/keybinds/keybinds_gamepad.cpp and
+// dispatched in game_tick.cpp::process_controls via controls_select_weapon_group().
+// Constants below are kept as legacy reference only.
 
 constexpr int ACT_FOOT_WEAPON_PISTOL_GBTN = GBTN_DPAD_UP;
 constexpr int ACT_FOOT_WEAPON_AK47_GBTN = GBTN_DPAD_LEFT;
 constexpr int ACT_FOOT_WEAPON_SHOTGUN_GBTN = GBTN_DPAD_RIGHT;
 constexpr int ACT_FOOT_WEAPON_MELEE_CYCLE_GBTN = GBTN_DPAD_DOWN;
-// Grenade = ↑ + → pressed together (no dedicated button — combines the two).
 
-// ---- Camera toggle (gamepad-only in Modern mode) ---------------------------
-// Gamepad L1 sets INPUT_MASK_CAMERA (cycle next camera mode). In Modern KBM
-// mode the mouse handles free camera look; in Classic 1999 KBM mode the
-// rebindable camera keys (End/Del/PgDn/F5/F6/F7) are owned by
-// src/keybinds/keybinds_core.cpp.
+// ---- Camera toggle (legacy reference) --------------------------------------
+// Live Zoom / Aim (which also snaps camera behind on entry) is owned by
+// src/keybinds/keybinds_gamepad.cpp (GP_FOOT_AIM). In Modern KBM mode the mouse
+// handles free camera look; in Classic 1999 KBM mode the rebindable camera keys
+// (End/Del/PgDn/F5/F6/F7) are owned by src/keybinds/keybinds_core.cpp.
 
 constexpr int ACT_FOOT_CAM_TOGGLE_GBTN = GBTN_L1; // DS: L1, Xbox: LB
 
-// ---- Camera look: right stick + mouse (analog) -----------------------------
-// Right stick X / Y drives free camera yaw / pitch: the read passes
-// ACT_FOOT_CAMERA_LOOK_GAXIS as the stick-id arg to input_stick_x_axis /
-// input_stick_y_axis in fc.cpp.
+// ---- Camera look: look stick + mouse (analog) ------------------------------
+// Default reference constant for free camera yaw / pitch. Live gamepad reads
+// use KEYBINDS_gp_look_stick() (honoring Swap Sticks) passed to
+// input_stick_x_axis_raw / input_stick_y_axis_raw in fc.cpp (while on-foot
+// movement and vehicle steering use KEYBINDS_gp_move_stick() in
+// input_actions.cpp).
 //
 // Mouse look is read in fc.cpp via the single paramless call
 // input_mouse_consume_rel(&dx, &dy) — dx (MAXIS_X) drives yaw, dy (MAXIS_Y)
@@ -191,20 +197,21 @@ constexpr int ACT_FOOT_CAM_TOGGLE_GBTN = GBTN_L1; // DS: L1, Xbox: LB
 
 constexpr int ACT_FOOT_CAMERA_LOOK_GAXIS = GAXIS_RIGHT;
 
-// ---- Zoom / Aim (L1 / E held) ----------------------------------------------
-// Dedicated rooted zoom/look pose (mouse / right stick aims; left stick / WASD
-// ignored while held). L1 also snaps camera behind on zoom entry
-// (ACT_FOOT_CAM_TOGGLE_GBTN). Walking backwards is handled directly by
-// Move Backward (S / rear stick cone) in process_zoom_and_backwalk().
+// ---- Zoom / Aim (default L1 / E held) --------------------------------------
+// Dedicated rooted zoom/look pose (mouse / look stick aims; move stick / WASD
+// ignored while held). Live bindings are owned by keybinds_gamepad.cpp
+// (GP_FOOT_AIM) and keybinds_core.cpp (KB_MOD_FOOT_AIM). Walking backwards is
+// handled directly by Move Backward (S / rear stick cone) in
+// process_zoom_and_backwalk().
 
-constexpr int ACT_FOOT_AIM_GBTN = GBTN_L1;
+constexpr int ACT_FOOT_AIM_GBTN = GBTN_L1; // default reference only (live: GP_FOOT_AIM)
 // Default Modern key (live binding owned by src/keybinds/keybinds_core.cpp).
 constexpr int ACT_FOOT_AIM_KKEY = KKEY_E;
 
-// In the zoom/look pose the RIGHT stick steers look yaw / pitch. The LEFT stick
-// is ignored while Zoom is held (process_zoom_and_backwalk), so it never
-// doubles as a look source or cancels zoom. Passed as a stick-id arg in
-// input_actions.cpp's aim block.
+// Default reference constant for zoom/look stick. Live reads use
+// KEYBINDS_gp_look_stick() (honoring Swap Sticks) with input_stick_*_axis_raw
+// in input_actions.cpp's aim block, while the move stick (KEYBINDS_gp_move_stick())
+// is ignored during Zoom.
 constexpr int ACT_FOOT_AIM_LOOK_GAXIS = GAXIS_RIGHT;
 
 // ---- Start button (INPUT_MASK_START in gameplay) ---------------------------

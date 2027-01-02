@@ -222,10 +222,29 @@ constexpr SLONG KB_PILL_TEXT_MAX_PX = static_cast<SLONG>(KB_PILL_X2 - KB_PILL_X1
 constexpr SLONG KB_PILL_MIN_SCALE = 176;
 constexpr SLONG KB_COL_GP_CX = static_cast<SLONG>((KB_PILL_X2 + ROW_HL_RIGHT_SCROLL_X) * 0.5f);
 constexpr float KB_GLYPH_SINGLE_H = 20.0f;
-constexpr float KB_GLYPH_CHORD_H = 19.0f;
-constexpr float KB_GLYPH_CHORD_GAP = 3.0f;
 constexpr float KB_SECTION_RULE_H = 1.0f;
 constexpr float KB_SECTION_RULE_INSET_X = 12.0f;
+
+// Gamepad Bindings & Edit Weapon Groups sub-views (share outer BOX_X1..BOX_X2 frame)
+constexpr int GP_ICON_STYLE_COUNT = 3; // GP_ICON_AUTO, GP_ICON_XBOX, GP_ICON_PS
+constexpr float GP_PILL_W = 148.0f;
+constexpr float GP_PILL_RIGHT_MARGIN = 10.0f;
+constexpr float GP_PILL_X2 = ROW_HL_RIGHT_SCROLL_X - GP_PILL_RIGHT_MARGIN;
+constexpr float GP_PILL_X1 = GP_PILL_X2 - GP_PILL_W;
+constexpr SLONG GP_COL_ACTION_X = ROW_LABEL_X;
+constexpr SLONG GP_COL_ACTION_MAX_PX = static_cast<SLONG>(GP_PILL_X1) - GP_COL_ACTION_X - KB_COL_ACTION_GAP_PX;
+constexpr SLONG GP_COL_ACTION_MIN_SCALE = 176; // allows concise weapon group item summaries to fit cleanly
+constexpr SLONG GP_PILL_CX = static_cast<SLONG>((GP_PILL_X1 + GP_PILL_X2) * 0.5f);
+constexpr SLONG GP_PILL_TEXT_MAX_PX = static_cast<SLONG>(GP_PILL_X2 - GP_PILL_X1) - 12;
+
+constexpr SLONG WG_HDR_SIDE_MAX_PX = 180;
+constexpr SLONG WG_HDR_CENTER_MAX_PX = 180;
+constexpr SLONG WG_HDR_GLYPH_GAP_PX = 8;
+constexpr int WG_ROW_CLEAR_GROUP = GP_WITEM_COUNT;
+constexpr int WG_ROW_RESET_GROUPS = GP_WITEM_COUNT + 1;
+constexpr int WG_TOTAL_ROWS = GP_WITEM_COUNT + 2; // 9 weapon items + Clear Group + Reset Groups to Defaults
+constexpr SLONG WG_VALUE_COL_BUDGET_PX = 96;
+constexpr SLONG WG_LABEL_MAX_PX = ROW_VALUE_RIGHT_SCROLL_X - GP_COL_ACTION_X - WG_VALUE_COL_BUDGET_PX;
 
 // About sub-view layout (shares outer BOX_X1..BOX_X2 frame)
 constexpr SLONG ABOUT_INTRO_Y0 = static_cast<SLONG>(LIST_Y1) + 8;
@@ -331,12 +350,17 @@ enum class RowId : int {
     // Controls
     ControlScheme,
     KeyBindings,
+    GamepadBindings,
     MouseSensitivity,
     MouseInvertY,
     GamepadSensitivity,
     GamepadInvertY,
     GamepadStickDeadzone,
     GamepadMenuDeadzone,
+    GamepadVibration,
+    AdaptiveTriggers,
+    SwapSticks,
+    GamepadIcons,
 
     // Audio
     AudioSfx,
@@ -353,7 +377,9 @@ enum class RowId : int {
 enum class SettingsSubView : int {
     None = 0,
     KeyBindings = 1,
-    About = 2
+    About = 2,
+    GamepadBindings = 3,
+    GamepadWeaponGroups = 4
 };
 
 enum class KeybindRowKind : int {
@@ -365,6 +391,24 @@ enum class KeybindRowKind : int {
 struct KeybindRow {
     KeybindRowKind kind;
     int value; // KeybindSection for Section; ModernAction or ClassicAction for Action
+};
+
+enum class GamepadBindRowKind : int {
+    Section = 0,
+    Action = 1,
+    EditWeaponGroups = 2,
+    ResetDefaults = 3
+};
+
+enum class GamepadSection : int {
+    OnFoot = 0,
+    Weapons = 1,
+    InVehicle = 2
+};
+
+struct GamepadBindRow {
+    GamepadBindRowKind kind;
+    int value; // GamepadSection for Section; GamepadAction for Action
 };
 
 struct AboutLinkEntry {
@@ -427,7 +471,8 @@ struct SettingsUIState {
     // Active tab's visible row list (rebuilt when opening or switching tabs).
     std::vector<RowId> rows;
 
-    // Shared sub-views (Key Bindings and About), identical in Main Menu & Pause.
+    // Shared sub-views (Key Bindings, Gamepad Bindings, Edit Weapon Groups, About),
+    // identical in Main Menu & Pause.
     SettingsSubView subview = SettingsSubView::None;
     std::vector<KeybindRow> kb_rows;
     int kb_selected = 0;
@@ -435,6 +480,19 @@ struct SettingsUIState {
     bool kb_capturing = false;
     std::string kb_status_text;
     uint64_t kb_status_until_ms = 0;
+
+    std::vector<GamepadBindRow> gp_rows;
+    int gp_selected = 0;
+    int gp_scroll = 0;
+    bool gp_capturing = false;
+    std::string gp_status_text;
+    uint64_t gp_status_until_ms = 0;
+
+    int wg_active_group = 0;
+    int wg_selected = 0;
+    int wg_scroll = 0;
+    std::string wg_status_text;
+    uint64_t wg_status_until_ms = 0;
 
     int about_selected = 0;
     std::string about_status_text;
@@ -774,7 +832,7 @@ bool is_row_disabled(RowId row)
 
 bool row_is_action_row(RowId row)
 {
-    return row == RowId::KeyBindings || row == RowId::About;
+    return row == RowId::KeyBindings || row == RowId::GamepadBindings || row == RowId::About;
 }
 
 // ---------------------------------------------------------------------------
@@ -849,6 +907,8 @@ const char* row_label(RowId row)
         return LOC_own("Control Scheme");
     case RowId::KeyBindings:
         return LOC_own("Key Bindings...");
+    case RowId::GamepadBindings:
+        return LOC_own("Gamepad Bindings...");
     case RowId::MouseSensitivity:
         return LOC_own("Mouse Sensitivity");
     case RowId::MouseInvertY:
@@ -861,6 +921,14 @@ const char* row_label(RowId row)
         return LOC_own("Gamepad Stick Deadzone");
     case RowId::GamepadMenuDeadzone:
         return LOC_own("Gamepad Menu Deadzone");
+    case RowId::GamepadVibration:
+        return LOC_own("Gamepad Vibration");
+    case RowId::AdaptiveTriggers:
+        return LOC_own("Adaptive Triggers");
+    case RowId::SwapSticks:
+        return LOC_own("Swap Sticks");
+    case RowId::GamepadIcons:
+        return LOC_own("Gamepad Icons");
 
     case RowId::AudioSfx:
         return LOC_own("SFX Volume");
@@ -985,6 +1053,8 @@ const char* row_hint(RowId row)
         if (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC)
             return LOC_own("View and rebind Classic 1999 keyboard controls.");
         return LOC_own("View and rebind keyboard & mouse controls for the active scheme.");
+    case RowId::GamepadBindings:
+        return LOC_own("View and rebind Modern gamepad buttons and custom weapon groups.");
     case RowId::MouseSensitivity:
         return LOC_own("Mouse camera orbit speed (0%-100%). Applies live.");
     case RowId::MouseInvertY:
@@ -997,6 +1067,14 @@ const char* row_hint(RowId row)
         return LOC_own("Gameplay analog stick deadzone (0%-50%). Increase to reduce drift.");
     case RowId::GamepadMenuDeadzone:
         return LOC_own("Menu navigation stick deadzone (10%-50%). Applies live.");
+    case RowId::GamepadVibration:
+        return LOC_own("Enable or disable controller vibration for impacts, explosions, and weapons.");
+    case RowId::AdaptiveTriggers:
+        return LOC_own("DualSense adaptive trigger click, resistance, and recoil effects for weapons.");
+    case RowId::SwapSticks:
+        return LOC_own("Swap Left and Right sticks for movement, driving, camera, and aiming.");
+    case RowId::GamepadIcons:
+        return LOC_own("Controller button icon style shown in UI prompts (Auto, Xbox, or PlayStation).");
 
     case RowId::AudioSfx:
         return LOC_own("Sound effects volume (0%-100%). Updates live.");
@@ -1088,6 +1166,9 @@ bool row_is_boolean_toggle(RowId row)
     case RowId::ControlScheme:
     case RowId::MouseInvertY:
     case RowId::GamepadInvertY:
+    case RowId::GamepadVibration:
+    case RowId::AdaptiveTriggers:
+    case RowId::SwapSticks:
     case RowId::ScannerTracking:
     case RowId::IntroMovies:
         return true;
@@ -1202,6 +1283,7 @@ std::string row_value_text(RowId row)
             ? LOC_own("Classic")
             : LOC_own("Modern");
     case RowId::KeyBindings:
+    case RowId::GamepadBindings:
         return LOC_own("Edit >");
     case RowId::MouseSensitivity:
         return format_percent(SETTINGS_get_mouse_sensitivity());
@@ -1215,6 +1297,22 @@ std::string row_value_text(RowId row)
         return format_percent(SETTINGS_get_gameplay_deadzone());
     case RowId::GamepadMenuDeadzone:
         return format_percent(SETTINGS_get_menu_deadzone());
+    case RowId::GamepadVibration:
+        return SETTINGS_get_gamepad_vibration() ? on_str : off_str;
+    case RowId::AdaptiveTriggers:
+        return SETTINGS_get_adaptive_triggers() ? on_str : off_str;
+    case RowId::SwapSticks:
+        return SETTINGS_get_swap_sticks() ? on_str : off_str;
+    case RowId::GamepadIcons:
+        switch (SETTINGS_get_gamepad_icon_style()) {
+        case GP_ICON_XBOX:
+            return LOC_own("Xbox");
+        case GP_ICON_PS:
+            return LOC_own("PlayStation");
+        case GP_ICON_AUTO:
+        default:
+            return LOC_own("Auto");
+        }
 
     case RowId::AudioSfx:
         SETTINGS_get_audio_volumes(&fx, &amb, &mus);
@@ -1282,12 +1380,17 @@ void rebuild_tab_rows(void)
         s_ui.rows = {
             RowId::ControlScheme,
             RowId::KeyBindings,
+            RowId::GamepadBindings,
             RowId::MouseSensitivity,
             RowId::MouseInvertY,
             RowId::GamepadSensitivity,
             RowId::GamepadInvertY,
             RowId::GamepadStickDeadzone,
-            RowId::GamepadMenuDeadzone
+            RowId::GamepadMenuDeadzone,
+            RowId::GamepadVibration,
+            RowId::AdaptiveTriggers,
+            RowId::SwapSticks,
+            RowId::GamepadIcons
         };
         break;
     case SettingsTab::Audio:
@@ -1348,6 +1451,17 @@ void open_settings(bool in_pause)
     s_ui.kb_capturing = false;
     s_ui.kb_status_text.clear();
     s_ui.kb_status_until_ms = 0;
+    s_ui.gp_rows.clear();
+    s_ui.gp_selected = 0;
+    s_ui.gp_scroll = 0;
+    s_ui.gp_capturing = false;
+    s_ui.gp_status_text.clear();
+    s_ui.gp_status_until_ms = 0;
+    s_ui.wg_active_group = 0;
+    s_ui.wg_selected = 0;
+    s_ui.wg_scroll = 0;
+    s_ui.wg_status_text.clear();
+    s_ui.wg_status_until_ms = 0;
     s_ui.about_selected = 0;
     s_ui.about_status_text.clear();
     s_ui.about_status_until_ms = 0;
@@ -1597,6 +1711,7 @@ bool adjust_row_value(RowId row, int dir)
     }
 
     case RowId::KeyBindings:
+    case RowId::GamepadBindings:
     case RowId::About:
         return false;
 
@@ -1642,6 +1757,21 @@ bool adjust_row_value(RowId row, int dir)
         if (next == cur)
             return false;
         SETTINGS_set_menu_deadzone(next);
+        return true;
+    }
+    case RowId::GamepadVibration:
+        SETTINGS_set_gamepad_vibration(!SETTINGS_get_gamepad_vibration());
+        return true;
+    case RowId::AdaptiveTriggers:
+        SETTINGS_set_adaptive_triggers(!SETTINGS_get_adaptive_triggers());
+        return true;
+    case RowId::SwapSticks:
+        SETTINGS_set_swap_sticks(!SETTINGS_get_swap_sticks());
+        return true;
+    case RowId::GamepadIcons: {
+        const int cur = static_cast<int>(SETTINGS_get_gamepad_icon_style());
+        const int next = (cur + dir + GP_ICON_STYLE_COUNT) % GP_ICON_STYLE_COUNT;
+        SETTINGS_set_gamepad_icon_style(static_cast<GamepadIconStyle>(next));
         return true;
     }
 
@@ -1756,6 +1886,8 @@ void exit_frontend_settings(void)
 }
 
 void open_keybinds_subview(void);
+void open_gamepad_bindings_subview(void);
+void open_weapon_groups_subview(void);
 void open_about_subview(void);
 
 // Shared navigation & editing handler used by both Frontend and Pause.
@@ -1921,6 +2053,10 @@ void handle_common_nav(bool nav_up, bool nav_dn, bool nav_lt, bool nav_rt,
         if (!is_row_disabled(cur_row)) {
             if (cur_row == RowId::KeyBindings) {
                 open_keybinds_subview();
+                return;
+            }
+            if (cur_row == RowId::GamepadBindings) {
+                open_gamepad_bindings_subview();
                 return;
             }
             if (cur_row == RowId::About) {
@@ -2475,7 +2611,6 @@ void render_keybinds_subview(float alpha_factor, bool in_pause)
     draw_shadow_centred(LOC_own("GAMEPAD"), KB_COL_GP_CX, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
 
     // Rows
-    const GlyphDevice active_gp_dev = input_glyph_active_gamepad_device();
     for (int r = 0; r < visible; ++r) {
         const int list_idx = s_ui.kb_scroll + r;
         const KeybindRow& row = s_ui.kb_rows[list_idx];
@@ -2509,32 +2644,20 @@ void render_keybinds_subview(float alpha_factor, bool in_pause)
             draw_shadow_centred(pill_fit.c_str(), KB_COL_KBM_CX,
                 text_y + scaled_text_y_adjust(pill_scale), pill_text_col, text_fade, pill_scale);
 
-            // Gamepad Xbox / PlayStation glyph column (read-only, full opacity via input_glyph_draw_cell)
-            const KeybindActionInfo& info = is_classic
-                ? KEYBINDS_classic_info(static_cast<ClassicAction>(row.value))
-                : KEYBINDS_modern_info(static_cast<ModernAction>(row.value));
-            const char* id1 = (active_gp_dev == GLYPH_DEV_PS) ? info.glyph_ps_primary : info.glyph_xbox_primary;
-            const char* id2 = (active_gp_dev == GLYPH_DEV_PS) ? info.glyph_ps_secondary : info.glyph_xbox_secondary;
+            // Gamepad Xbox / PlayStation glyph column (read-only, resolved live
+            // from current gamepad bindings, weapon groups, Swap Sticks, and
+            // Gamepad Icons style).
+            const char* glyph_id = is_classic
+                ? KEYBINDS_classic_gp_glyph_token(static_cast<ClassicAction>(row.value))
+                : KEYBINDS_modern_gp_glyph_token(static_cast<ModernAction>(row.value));
 
-            if (!id1) {
+            if (!glyph_id || !glyph_id[0]) {
                 draw_shadow_centred("--", KB_COL_GP_CX, text_y, COL_MUTED, text_fade);
-            } else if (!id2) {
+            } else {
                 const float adv = input_glyph_cell_advance(KB_GLYPH_SINGLE_H);
                 const float gx = static_cast<float>(KB_COL_GP_CX) - adv * 0.5f;
                 const float gy = ry + (KB_ROW_H - KB_GLYPH_SINGLE_H) * 0.5f;
-                draw_gamepad_glyph_id(id1, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
-            } else {
-                // 2-icon chord (Grenade: D-pad Up + D-pad Right)
-                const float adv = input_glyph_cell_advance(KB_GLYPH_CHORD_H);
-                const float plus_w = static_cast<float>(measure_text_px("+"));
-                const float total_w = adv + KB_GLYPH_CHORD_GAP + plus_w + KB_GLYPH_CHORD_GAP + adv;
-                const float x1 = static_cast<float>(KB_COL_GP_CX) - total_w * 0.5f;
-                const float x_plus = x1 + adv + KB_GLYPH_CHORD_GAP;
-                const float x2 = x_plus + plus_w + KB_GLYPH_CHORD_GAP;
-                const float gy = ry + (KB_ROW_H - KB_GLYPH_CHORD_H) * 0.5f;
-                draw_gamepad_glyph_id(id1, x1, gy, KB_GLYPH_CHORD_H, glyph_alpha);
-                draw_shadow_text("+", static_cast<SLONG>(x_plus), text_y, COL_DIM, text_fade);
-                draw_gamepad_glyph_id(id2, x2, gy, KB_GLYPH_CHORD_H, glyph_alpha);
+                draw_gamepad_glyph_id(glyph_id, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
             }
         } else if (row.kind == KeybindRowKind::ResetDefaults) {
             const char* reset_raw = LOC_own("Reset to Defaults");
@@ -2593,6 +2716,910 @@ void render_keybinds_subview(float alpha_factor, bool in_pause)
             ? LOC_own("PRESS ANY KEY TO BIND  ESC: CANCEL")
             : LOC_own("PRESS ANY KEY OR MOUSE BUTTON TO BIND  ESC: CANCEL"))
         : LOC_own("UP/DOWN: SELECT  ENTER: REBIND  ESC: BACK");
+    const SLONG footer_scale = fit_font_scale(footer_text, FOOTER_MAX_W, FOOTER_BASE_SCALE, FOOTER_MIN_SCALE);
+    const std::string footer_fit = truncate_to_px_scaled(footer_text, FOOTER_MAX_W, footer_scale);
+    draw_shadow_centred(footer_fit.c_str(), VIRTUAL_CENTRE_X,
+        FOOTER_Y + scaled_text_y_adjust(footer_scale), COL_FOOTER, text_fade, footer_scale);
+
+    POLY_frame_draw(UC_FALSE, UC_FALSE);
+    POLY_frame_init(UC_FALSE, UC_FALSE);
+}
+
+// ---------------------------------------------------------------------------
+// Gamepad Bindings & Edit Weapon Groups sub-views
+// ---------------------------------------------------------------------------
+
+void set_gp_status(const std::string& msg)
+{
+    s_ui.gp_status_text = msg;
+    s_ui.gp_status_until_ms = sdl3_get_ticks() + STATUS_FEEDBACK_DURATION_MS;
+}
+
+bool gp_status_active(void)
+{
+    return !s_ui.gp_status_text.empty() && sdl3_get_ticks() < s_ui.gp_status_until_ms;
+}
+
+void set_wg_status(const std::string& msg)
+{
+    s_ui.wg_status_text = msg;
+    s_ui.wg_status_until_ms = sdl3_get_ticks() + STATUS_FEEDBACK_DURATION_MS;
+}
+
+bool wg_status_active(void)
+{
+    return !s_ui.wg_status_text.empty() && sdl3_get_ticks() < s_ui.wg_status_until_ms;
+}
+
+const char* gp_section_label(GamepadSection sec)
+{
+    switch (sec) {
+    case GamepadSection::OnFoot:
+        return LOC_own("ON FOOT");
+    case GamepadSection::Weapons:
+        return LOC_own("WEAPONS");
+    case GamepadSection::InVehicle:
+        return LOC_own("IN VEHICLE");
+    }
+    return "";
+}
+
+bool gp_is_weapon_group_action(GamepadAction act)
+{
+    return act >= GP_FOOT_WEAPON_GROUP_1 && act <= GP_FOOT_WEAPON_GROUP_5;
+}
+
+bool gp_row_selectable(int idx)
+{
+    if (idx < 0 || idx >= static_cast<int>(s_ui.gp_rows.size()))
+        return false;
+    return s_ui.gp_rows[idx].kind != GamepadBindRowKind::Section;
+}
+
+void gp_clamp_scroll(void)
+{
+    const int n = static_cast<int>(s_ui.gp_rows.size());
+    if (n <= 0) {
+        s_ui.gp_selected = 0;
+        s_ui.gp_scroll = 0;
+        return;
+    }
+
+    s_ui.gp_selected = std::clamp(s_ui.gp_selected, 0, n - 1);
+    if (!gp_row_selectable(s_ui.gp_selected)) {
+        for (int i = s_ui.gp_selected; i < n; ++i) {
+            if (gp_row_selectable(i)) {
+                s_ui.gp_selected = i;
+                break;
+            }
+        }
+    }
+
+    // Keep the section header immediately above the selected row visible when scrolling up.
+    int desired_top = s_ui.gp_selected;
+    if (s_ui.gp_selected > 0 && s_ui.gp_rows[s_ui.gp_selected - 1].kind == GamepadBindRowKind::Section)
+        desired_top = s_ui.gp_selected - 1;
+
+    if (desired_top < s_ui.gp_scroll)
+        s_ui.gp_scroll = desired_top;
+    if (s_ui.gp_selected >= s_ui.gp_scroll + KB_LIST_VISIBLE_ROWS)
+        s_ui.gp_scroll = s_ui.gp_selected - KB_LIST_VISIBLE_ROWS + 1;
+
+    const int max_scroll = std::max(0, n - KB_LIST_VISIBLE_ROWS);
+    s_ui.gp_scroll = std::clamp(s_ui.gp_scroll, 0, max_scroll);
+}
+
+void rebuild_gamepad_binds_rows(void)
+{
+    s_ui.gp_rows.clear();
+
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::Section, static_cast<int>(GamepadSection::OnFoot) });
+    for (int i = GP_FOOT_JUMP; i <= GP_FOOT_KICK; ++i)
+        s_ui.gp_rows.push_back({ GamepadBindRowKind::Action, i });
+
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::Section, static_cast<int>(GamepadSection::Weapons) });
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::Action, GP_FOOT_WEAPON_NEXT });
+    for (int i = GP_FOOT_WEAPON_GROUP_1; i <= GP_FOOT_WEAPON_GROUP_5; ++i)
+        s_ui.gp_rows.push_back({ GamepadBindRowKind::Action, i });
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::EditWeaponGroups, 0 });
+
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::Section, static_cast<int>(GamepadSection::InVehicle) });
+    for (int i = GP_CAR_ACCEL; i <= GP_CAR_SIREN; ++i)
+        s_ui.gp_rows.push_back({ GamepadBindRowKind::Action, i });
+
+    s_ui.gp_rows.push_back({ GamepadBindRowKind::ResetDefaults, 0 });
+
+    s_ui.gp_selected = 0;
+    s_ui.gp_scroll = 0;
+    gp_clamp_scroll();
+}
+
+void open_gamepad_bindings_subview(void)
+{
+    s_ui.subview = SettingsSubView::GamepadBindings;
+    s_ui.gp_capturing = false;
+    s_ui.gp_status_text.clear();
+    s_ui.gp_status_until_ms = 0;
+    s_ui.wg_active_group = 0;
+    rebuild_gamepad_binds_rows();
+    MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+}
+
+void enter_gamepad_capture(void)
+{
+    s_ui.gp_capturing = true;
+    s_ui.gp_status_text.clear();
+    s_ui.gp_status_until_ms = 0;
+    // Drain currently held/pending inputs so the Confirm press that opened
+    // capture cannot trigger an immediate rebind on the next frame.
+    input_consume_all_held_until_released();
+    input_last_key_consume();
+    reset_pause_nav_repeat();
+    MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+}
+
+void exit_gamepad_capture(void)
+{
+    s_ui.gp_capturing = false;
+    // Drain all held & pending inputs so the bound gamepad button, Start/Esc,
+    // or Select/Del never leaks into menu navigation, confirm, pause-cancel, or gameplay.
+    input_consume_all_held_until_released();
+    input_last_key_consume();
+    reset_pause_nav_repeat();
+}
+
+void commit_captured_gp_bind(GamepadBind bind)
+{
+    if (s_ui.gp_selected < 0 || s_ui.gp_selected >= static_cast<int>(s_ui.gp_rows.size())
+        || s_ui.gp_rows[s_ui.gp_selected].kind != GamepadBindRowKind::Action) {
+        exit_gamepad_capture();
+        return;
+    }
+
+    const GamepadAction act = static_cast<GamepadAction>(s_ui.gp_rows[s_ui.gp_selected].value);
+    GamepadAction swapped = GP_ACT_COUNT;
+    const bool ok = KEYBINDS_gp_set(act, bind, &swapped);
+    if (!ok) {
+        if (bind.kind == GP_BIND_BTN && bind.code >= 0 && bind.code < GBTN_COMMON_COUNT)
+            input_btn_consume(bind.code);
+        set_gp_status(LOC_own("Button is reserved and cannot be bound."));
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return;
+    }
+
+    if (bind.kind == GP_BIND_NONE) {
+        set_gp_status(LOC_own("Binding cleared."));
+    } else if (swapped != GP_ACT_COUNT) {
+        set_gp_status(std::string(LOC_own("Swapped with")) + ": " + KEYBINDS_gp_label(swapped));
+    } else {
+        s_ui.gp_status_text.clear();
+        s_ui.gp_status_until_ms = 0;
+    }
+
+    exit_gamepad_capture();
+    MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+}
+
+void process_gamepad_capture(void)
+{
+    // Escape or Gamepad Start aborts capture without modifying the binding.
+    if (input_key_just_pressed(KKEY_ESCAPE) || input_btn_just_pressed(GBTN_START)) {
+        exit_gamepad_capture();
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return;
+    }
+
+    // Delete, Backspace, or Gamepad Select clears the binding to "--".
+    if (input_key_just_pressed(KKEY_DELETE)
+        || input_key_just_pressed(KKEY_BACKSPACE)
+        || input_btn_just_pressed(GBTN_SELECT)) {
+        commit_captured_gp_bind(KEYBINDS_gp_make_none());
+        return;
+    }
+
+    // Guide / PS button is permanently reserved and cannot be bound.
+    if (input_btn_just_pressed(GBTN_GUIDE)) {
+        input_btn_consume(GBTN_GUIDE);
+        set_gp_status(LOC_own("Button is reserved and cannot be bound."));
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return;
+    }
+
+    // Scan all common cross-controller gamepad buttons (0..GBTN_COMMON_COUNT-1).
+    for (int btn = 0; btn < GBTN_COMMON_COUNT; ++btn) {
+        if (!KEYBINDS_gp_is_valid_btn(btn))
+            continue;
+        if (input_btn_just_pressed(btn)) {
+            commit_captured_gp_bind(KEYBINDS_gp_make_btn(btn));
+            return;
+        }
+    }
+}
+
+void gp_move_selection(int dir)
+{
+    const int n = static_cast<int>(s_ui.gp_rows.size());
+    if (n <= 0 || dir == 0)
+        return;
+
+    int idx = s_ui.gp_selected + dir;
+    while (idx >= 0 && idx < n && !gp_row_selectable(idx))
+        idx += dir;
+
+    if (idx >= 0 && idx < n && idx != s_ui.gp_selected) {
+        s_ui.gp_selected = idx;
+        gp_clamp_scroll();
+        MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+    }
+}
+
+void gp_jump_selection(int target, int fallback_dir)
+{
+    const int n = static_cast<int>(s_ui.gp_rows.size());
+    if (n <= 0)
+        return;
+
+    int idx = std::clamp(target, 0, n - 1);
+    while (idx >= 0 && idx < n && !gp_row_selectable(idx))
+        idx += fallback_dir;
+    if (idx < 0 || idx >= n) {
+        idx = std::clamp(target, 0, n - 1);
+        while (idx >= 0 && idx < n && !gp_row_selectable(idx))
+            idx -= fallback_dir;
+    }
+
+    if (idx >= 0 && idx < n && idx != s_ui.gp_selected) {
+        s_ui.gp_selected = idx;
+        gp_clamp_scroll();
+        MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+    }
+}
+
+void handle_gamepad_bindings_nav(bool nav_up, bool nav_dn,
+    bool page_up, bool page_dn, bool home_key, bool end_key,
+    bool confirm, bool cancel)
+{
+    if (cancel) {
+        s_ui.subview = SettingsSubView::None;
+        s_ui.gp_capturing = false;
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return;
+    }
+
+    const int n = static_cast<int>(s_ui.gp_rows.size());
+    if (n <= 0)
+        return;
+
+    if (home_key) {
+        gp_jump_selection(0, +1);
+        return;
+    }
+    if (end_key) {
+        gp_jump_selection(n - 1, -1);
+        return;
+    }
+    if (page_up) {
+        gp_jump_selection(s_ui.gp_selected - KB_LIST_VISIBLE_ROWS, -1);
+        return;
+    }
+    if (page_dn) {
+        gp_jump_selection(s_ui.gp_selected + KB_LIST_VISIBLE_ROWS, +1);
+        return;
+    }
+    if (nav_up) {
+        gp_move_selection(-1);
+        return;
+    }
+    if (nav_dn) {
+        gp_move_selection(+1);
+        return;
+    }
+
+    if (confirm && gp_row_selectable(s_ui.gp_selected)) {
+        const GamepadBindRow& row = s_ui.gp_rows[s_ui.gp_selected];
+        if (row.kind == GamepadBindRowKind::Action) {
+            enter_gamepad_capture();
+        } else if (row.kind == GamepadBindRowKind::EditWeaponGroups) {
+            open_weapon_groups_subview();
+        } else if (row.kind == GamepadBindRowKind::ResetDefaults) {
+            KEYBINDS_gp_reset_defaults();
+            set_gp_status(LOC_own("Gamepad bindings and weapon groups reset to defaults."));
+            MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        }
+    }
+}
+
+void render_gamepad_bindings_subview(float alpha_factor, bool in_pause)
+{
+    PolyPage::UIModeScope _ui_scope(ui_coords::UIAnchor::CENTER_CENTER);
+
+    const SWORD text_fade = static_cast<SWORD>(std::clamp(
+        static_cast<int>((1.0f - alpha_factor) * MAX_BYTE_F), 0, MAX_BYTE_I));
+    const UBYTE glyph_alpha = static_cast<UBYTE>(std::clamp(
+        static_cast<int>(std::lround(alpha_factor * static_cast<float>(INPUT_GLYPH_ALPHA_OPAQUE))),
+        0, static_cast<int>(INPUT_GLYPH_ALPHA_OPAQUE)));
+    const ULONG bg_panel = in_pause ? BG_PANEL_PAUSE : BG_PANEL_FE;
+    const ULONG bg_detail = in_pause ? BG_DETAIL_PAUSE : BG_DETAIL_FE;
+
+    const int n = static_cast<int>(s_ui.gp_rows.size());
+    const bool scrollable = (n > KB_LIST_VISIBLE_ROWS);
+    const float row_hl_right_x = scrollable ? ROW_HL_RIGHT_SCROLL_X : (BOX_X2 - BOX_PAD_X);
+    gp_clamp_scroll();
+
+    // ---- Pass 1: Panels, column header strip, rows, pills, scrollbar ------
+    PANEL_draw_quad(BOX_X1, TABS_Y1, BOX_X2, TABS_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_panel, alpha_factor));
+    PANEL_draw_quad(BOX_X1, LIST_Y1, BOX_X2, LIST_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_panel, alpha_factor));
+    PANEL_draw_quad(BOX_X1, INFO_Y1, BOX_X2, INFO_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_detail, alpha_factor));
+
+    PANEL_draw_quad(BOX_X1 + BOX_PAD_X, KB_COL_HDR_Y1 + 1.0f, BOX_X2 - BOX_PAD_X, KB_COL_HDR_Y2,
+        POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_COL_HDR, alpha_factor));
+
+    const int visible = std::min(n - s_ui.gp_scroll, KB_LIST_VISIBLE_ROWS);
+    for (int r = 0; r < visible; ++r) {
+        const int list_idx = s_ui.gp_scroll + r;
+        const GamepadBindRow& row = s_ui.gp_rows[list_idx];
+        const bool is_sel = (list_idx == s_ui.gp_selected);
+        const bool is_cap = is_sel && s_ui.gp_capturing && (row.kind == GamepadBindRowKind::Action);
+        const float ry = KB_ROW_Y0 + static_cast<float>(r) * KB_ROW_PITCH;
+
+        if (row.kind == GamepadBindRowKind::Section) {
+            PANEL_draw_quad(BOX_X1 + BOX_PAD_X, ry + 1.0f, row_hl_right_x, ry + KB_ROW_H - 1.0f,
+                POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SECTION_ROW, alpha_factor));
+            PANEL_draw_quad(BOX_X1 + KB_SECTION_RULE_INSET_X, ry + KB_ROW_H - KB_SECTION_RULE_H,
+                row_hl_right_x - KB_SECTION_RULE_INSET_X * 0.5f, ry + KB_ROW_H,
+                POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SECTION_RULE, alpha_factor));
+        } else if (row.kind == GamepadBindRowKind::Action) {
+            if (is_sel) {
+                PANEL_draw_quad(BOX_X1 + BOX_PAD_X, ry, row_hl_right_x, ry + KB_ROW_H,
+                    POLY_PAGE_COLOUR_ALPHA,
+                    scale_alpha(is_cap ? BG_CAPTURE_ROW : BG_ROW_SEL, alpha_factor));
+            }
+
+            const float py1 = ry + KB_PILL_INSET_Y;
+            const float py2 = ry + KB_ROW_H - KB_PILL_INSET_Y;
+            const ULONG pill_col = is_cap
+                ? BG_CAPTURE_PILL
+                : (is_sel ? BG_BIND_PILL_SEL : BG_BIND_PILL);
+            PANEL_draw_quad(GP_PILL_X1, py1, GP_PILL_X2, py2,
+                POLY_PAGE_COLOUR_ALPHA, scale_alpha(pill_col, alpha_factor));
+
+            if (is_cap) {
+                const ULONG bcol = scale_alpha(BG_CAPTURE_BORDER, alpha_factor);
+                PANEL_draw_quad(GP_PILL_X1, py1, GP_PILL_X2, py1 + BORDER_THICKNESS, POLY_PAGE_COLOUR_ALPHA, bcol);
+                PANEL_draw_quad(GP_PILL_X1, py2 - BORDER_THICKNESS, GP_PILL_X2, py2, POLY_PAGE_COLOUR_ALPHA, bcol);
+                PANEL_draw_quad(GP_PILL_X1, py1, GP_PILL_X1 + BORDER_THICKNESS, py2, POLY_PAGE_COLOUR_ALPHA, bcol);
+                PANEL_draw_quad(GP_PILL_X2 - BORDER_THICKNESS, py1, GP_PILL_X2, py2, POLY_PAGE_COLOUR_ALPHA, bcol);
+            }
+        } else if ((row.kind == GamepadBindRowKind::EditWeaponGroups
+                       || row.kind == GamepadBindRowKind::ResetDefaults)
+            && is_sel) {
+            PANEL_draw_quad(BOX_X1 + BOX_PAD_X, ry, row_hl_right_x, ry + KB_ROW_H,
+                POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_ROW_SEL, alpha_factor));
+        }
+    }
+
+    if (scrollable) {
+        const float track_h = KB_SCROLL_TRACK_Y2 - KB_SCROLL_TRACK_Y1;
+        const float thumb_h = std::max(SCROLLBAR_MIN_THUMB_H,
+            track_h * (static_cast<float>(KB_LIST_VISIBLE_ROWS) / static_cast<float>(n)));
+        const int max_scroll = n - KB_LIST_VISIBLE_ROWS;
+        const float scroll_frac = (max_scroll > 0)
+            ? (static_cast<float>(s_ui.gp_scroll) / static_cast<float>(max_scroll))
+            : 0.0f;
+        const float thumb_y1 = KB_SCROLL_TRACK_Y1 + (track_h - thumb_h) * scroll_frac;
+        const float thumb_y2 = thumb_y1 + thumb_h;
+
+        PANEL_draw_quad(SCROLLBAR_X1, KB_SCROLL_TRACK_Y1, SCROLLBAR_X2, KB_SCROLL_TRACK_Y2,
+            POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SCROLL_TRACK, alpha_factor));
+        PANEL_draw_quad(SCROLLBAR_X1, thumb_y1, SCROLLBAR_X2, thumb_y2,
+            POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SCROLL_THUMB, alpha_factor));
+
+        const bool has_above = (s_ui.gp_scroll > 0);
+        const bool has_below = (s_ui.gp_scroll + KB_LIST_VISIBLE_ROWS < n);
+        draw_scroll_arrow(SCROLLBAR_CENTRE_X, KB_SCROLL_ARROW_TOP_Y1, /*point_up=*/true,
+            scale_alpha(has_above ? BG_SCROLL_ARROW_ACTIVE : BG_SCROLL_ARROW_DIM, alpha_factor));
+        draw_scroll_arrow(SCROLLBAR_CENTRE_X, KB_SCROLL_ARROW_BOT_Y2 - SCROLL_ARROW_H, /*point_up=*/false,
+            scale_alpha(has_below ? BG_SCROLL_ARROW_ACTIVE : BG_SCROLL_ARROW_DIM, alpha_factor));
+    }
+
+    POLY_frame_draw(UC_FALSE, UC_FALSE);
+    POLY_frame_init(UC_FALSE, UC_FALSE);
+
+    // ---- Pass 2: Header, columns, rows, Xbox/PS glyphs, hints, footer -----
+    if (in_pause) {
+        MENUFONT_AltScope _alt_font;
+        MENUFONT_fadein_draw(VIRTUAL_CENTRE_X, PAUSE_TITLE_Y, MAX_BYTE_I, LOC_own_menu("SETTINGS"));
+    }
+
+    // Header bar: title on left + active controller icon style badge on right
+    const char* hdr_title = LOC_own("GAMEPAD BINDINGS");
+    const bool is_ps = (input_glyph_active_gamepad_device() == GLYPH_DEV_PS);
+    const char* style_badge = is_ps ? LOC_own("PlayStation") : LOC_own("Xbox");
+
+    const SLONG badge_base_w = measure_text_px_scaled(style_badge, SMALL_FONT_SCALE);
+    const SLONG reserved_for_badge = std::min(badge_base_w, KB_HDR_NOTE_MIN_BUDGET_PX);
+    const SLONG hdr_max_px = std::max<SLONG>(0, KB_HDR_USABLE_PAIR_PX - reserved_for_badge);
+    const SLONG hdr_scale = fit_font_scale(hdr_title, hdr_max_px, SMALL_FONT_SCALE, KB_HDR_TITLE_MIN_SCALE);
+    const std::string hdr_fit = truncate_to_px_scaled(hdr_title, hdr_max_px, hdr_scale);
+    draw_shadow_text(hdr_fit.c_str(), ROW_LABEL_X, KB_HDR_TEXT_Y + scaled_text_y_adjust(hdr_scale),
+        COL_GOLD, text_fade, hdr_scale);
+
+    const SLONG hdr_actual_w = measure_text_px_scaled(hdr_fit.c_str(), hdr_scale);
+    const SLONG badge_max_px = std::max<SLONG>(0, KB_HDR_USABLE_PAIR_PX - hdr_actual_w);
+    const SLONG badge_scale = fit_font_scale(style_badge, badge_max_px, SMALL_FONT_SCALE, KB_HDR_NOTE_MIN_SCALE);
+    const std::string badge_fit = truncate_to_px_scaled(style_badge, badge_max_px, badge_scale);
+    draw_shadow_right_scaled(badge_fit.c_str(), ROW_VALUE_RIGHT_X,
+        KB_HDR_TEXT_Y + scaled_text_y_adjust(badge_scale), COL_ACCENT, text_fade, badge_scale);
+
+    // Column headers (2-column layout: ACTION | BUTTON)
+    const SLONG col_hdr_y = KB_COL_HDR_TEXT_Y + scaled_text_y_adjust(KB_COL_HDR_SCALE);
+    draw_shadow_text(LOC_own("ACTION"), GP_COL_ACTION_X, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
+    draw_shadow_centred(LOC_own("BUTTON"), GP_PILL_CX, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
+
+    // Rows
+    for (int r = 0; r < visible; ++r) {
+        const int list_idx = s_ui.gp_scroll + r;
+        const GamepadBindRow& row = s_ui.gp_rows[list_idx];
+        const bool is_sel = (list_idx == s_ui.gp_selected);
+        const bool is_cap = is_sel && s_ui.gp_capturing && (row.kind == GamepadBindRowKind::Action);
+        const float ry = KB_ROW_Y0 + static_cast<float>(r) * KB_ROW_PITCH;
+        const SLONG text_y = static_cast<SLONG>(ry) + KB_ROW_TEXT_Y_OFFSET;
+
+        if (row.kind == GamepadBindRowKind::Section) {
+            const char* sec_lbl = gp_section_label(static_cast<GamepadSection>(row.value));
+            draw_shadow_text(sec_lbl, GP_COL_ACTION_X, text_y, COL_GOLD, text_fade);
+        } else if (row.kind == GamepadBindRowKind::Action) {
+            const GamepadAction act = static_cast<GamepadAction>(row.value);
+            std::string act_lbl = KEYBINDS_gp_label(act);
+            if (gp_is_weapon_group_action(act)) {
+                const int group_idx = static_cast<int>(act) - static_cast<int>(GP_FOOT_WEAPON_GROUP_1);
+                const std::string summary = KEYBINDS_gp_group_summary(group_idx, /*localize=*/true);
+                if (!summary.empty())
+                    act_lbl += ": " + summary;
+                else
+                    act_lbl += std::string(" (") + LOC_own("Empty") + ")";
+            }
+
+            const SLONG lbl_scale = fit_font_scale(
+                act_lbl.c_str(), GP_COL_ACTION_MAX_PX, SMALL_FONT_SCALE, GP_COL_ACTION_MIN_SCALE);
+            const std::string lbl_fit = truncate_to_px_scaled(act_lbl, GP_COL_ACTION_MAX_PX, lbl_scale);
+            draw_shadow_text(lbl_fit.c_str(), GP_COL_ACTION_X, text_y + scaled_text_y_adjust(lbl_scale),
+                is_sel ? COL_WHITE : COL_NORMAL, text_fade, lbl_scale);
+
+            if (is_cap) {
+                const char* cap_text = LOC_own("PRESS BUTTON...");
+                const SLONG pill_scale = fit_font_scale(
+                    cap_text, GP_PILL_TEXT_MAX_PX, SMALL_FONT_SCALE, KB_PILL_MIN_SCALE);
+                const std::string pill_fit = truncate_to_px_scaled(cap_text, GP_PILL_TEXT_MAX_PX, pill_scale);
+                draw_shadow_centred(pill_fit.c_str(), GP_PILL_CX,
+                    text_y + scaled_text_y_adjust(pill_scale), COL_WHITE, text_fade, pill_scale);
+            } else {
+                const GamepadBind bind = KEYBINDS_gp_get(act);
+                const char* glyph_id = KEYBINDS_gp_bind_to_glyph_token(bind);
+                if (bind.kind == GP_BIND_NONE || !glyph_id || !glyph_id[0]) {
+                    draw_shadow_centred("--", GP_PILL_CX, text_y, COL_MUTED, text_fade);
+                } else {
+                    const float adv = input_glyph_cell_advance(KB_GLYPH_SINGLE_H);
+                    const float gx = static_cast<float>(GP_PILL_CX) - adv * 0.5f;
+                    const float gy = ry + (KB_ROW_H - KB_GLYPH_SINGLE_H) * 0.5f;
+                    draw_gamepad_glyph_id(glyph_id, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
+                }
+            }
+        } else if (row.kind == GamepadBindRowKind::EditWeaponGroups) {
+            const char* edit_lbl = LOC_own("Edit Weapon Groups...");
+            const SLONG lbl_scale = fit_font_scale(
+                edit_lbl, GP_COL_ACTION_MAX_PX, SMALL_FONT_SCALE, GP_COL_ACTION_MIN_SCALE);
+            const std::string lbl_fit = truncate_to_px_scaled(edit_lbl, GP_COL_ACTION_MAX_PX, lbl_scale);
+            draw_shadow_text(lbl_fit.c_str(), GP_COL_ACTION_X, text_y + scaled_text_y_adjust(lbl_scale),
+                is_sel ? COL_GOLD : COL_ACCENT, text_fade, lbl_scale);
+
+            draw_shadow_centred(LOC_own("Edit >"), GP_PILL_CX, text_y,
+                is_sel ? COL_GOLD : COL_ACCENT, text_fade);
+        } else if (row.kind == GamepadBindRowKind::ResetDefaults) {
+            const char* reset_raw = LOC_own("Reset to Defaults");
+            const std::string reset_str = is_sel
+                ? (std::string("> ") + reset_raw + " <")
+                : std::string(reset_raw);
+            draw_shadow_centred(reset_str.c_str(), VIRTUAL_CENTRE_X, text_y,
+                is_sel ? COL_GOLD : COL_NORMAL, text_fade);
+        }
+    }
+
+    // Info / hint strip (full weapon-group item list shown when a group row is selected)
+    std::string active_hint;
+    std::string group_items_line;
+    bool has_group_items = false;
+    if (s_ui.gp_selected >= 0 && s_ui.gp_selected < n) {
+        const GamepadBindRow& sel = s_ui.gp_rows[s_ui.gp_selected];
+        if (sel.kind == GamepadBindRowKind::Action) {
+            const GamepadAction act = static_cast<GamepadAction>(sel.value);
+            if (gp_is_weapon_group_action(act)) {
+                const int group_idx = static_cast<int>(act) - static_cast<int>(GP_FOOT_WEAPON_GROUP_1);
+                const std::string summary = KEYBINDS_gp_group_summary(group_idx, /*localize=*/true);
+                if (!summary.empty()) {
+                    active_hint = KEYBINDS_gp_hint(act);
+                    group_items_line = std::string(LOC_own("Items")) + ": " + summary;
+                    has_group_items = true;
+                } else {
+                    active_hint = LOC_own("No items assigned. Open Edit Weapon Groups... to add items.");
+                }
+            } else {
+                active_hint = KEYBINDS_gp_hint(act);
+            }
+        } else if (sel.kind == GamepadBindRowKind::EditWeaponGroups) {
+            active_hint = LOC_own("Choose which weapons and items belong to each of the 5 weapon groups.");
+        } else if (sel.kind == GamepadBindRowKind::ResetDefaults) {
+            active_hint = LOC_own("Restore all gamepad button bindings and weapon groups to their defaults.");
+        }
+    }
+
+    if (s_ui.gp_capturing) {
+        const char* prompt = LOC_own("Press gamepad button (Start/Esc cancel, Select/Del clear)");
+        const SLONG prompt_scale = fit_font_scale(prompt, INFO_WRAP_W, SMALL_FONT_SCALE, FOOTER_MIN_SCALE);
+        const std::string prompt_fit = truncate_to_px_scaled(prompt, INFO_WRAP_W, prompt_scale);
+        draw_shadow_text(prompt_fit.c_str(), INFO_TEXT_X,
+            INFO_LINE0_Y + scaled_text_y_adjust(prompt_scale), COL_GOLD, text_fade, prompt_scale);
+
+        if (gp_status_active()) {
+            draw_shadow_text(truncate_to_px(s_ui.gp_status_text, INFO_WRAP_W).c_str(),
+                INFO_TEXT_X, INFO_LINE0_Y + INFO_LINE_PITCH, COL_ACCENT, text_fade);
+        } else {
+            const std::string& sub_line = has_group_items ? group_items_line : active_hint;
+            draw_shadow_text(truncate_to_px(sub_line, INFO_WRAP_W).c_str(),
+                INFO_TEXT_X, INFO_LINE0_Y + INFO_LINE_PITCH, COL_DIM, text_fade);
+        }
+    } else if (gp_status_active()) {
+        draw_shadow_text(truncate_to_px(s_ui.gp_status_text, INFO_WRAP_W).c_str(),
+            INFO_TEXT_X, INFO_LINE0_Y, COL_GOLD, text_fade);
+        const std::string& sub_line = has_group_items ? group_items_line : active_hint;
+        draw_shadow_text(truncate_to_px(sub_line, INFO_WRAP_W).c_str(),
+            INFO_TEXT_X, INFO_LINE0_Y + INFO_LINE_PITCH, COL_DIM, text_fade);
+    } else if (has_group_items) {
+        if (measure_text_px(group_items_line) <= INFO_WRAP_W) {
+            draw_shadow_text(truncate_to_px(active_hint, INFO_WRAP_W).c_str(),
+                INFO_TEXT_X, INFO_LINE0_Y, COL_DIM, text_fade);
+            draw_shadow_text(group_items_line.c_str(),
+                INFO_TEXT_X, INFO_LINE0_Y + INFO_LINE_PITCH, COL_ACCENT, text_fade);
+        } else {
+            const std::vector<std::string> lines = wrap_text_lines(group_items_line.c_str(), INFO_WRAP_W, 2);
+            for (size_t li = 0; li < lines.size(); ++li) {
+                draw_shadow_text(lines[li].c_str(), INFO_TEXT_X,
+                    INFO_LINE0_Y + static_cast<SLONG>(li) * INFO_LINE_PITCH, COL_ACCENT, text_fade);
+            }
+        }
+    } else {
+        const std::vector<std::string> lines = wrap_text_lines(active_hint.c_str(), INFO_WRAP_W, 2);
+        for (size_t li = 0; li < lines.size(); ++li) {
+            draw_shadow_text(lines[li].c_str(), INFO_TEXT_X,
+                INFO_LINE0_Y + static_cast<SLONG>(li) * INFO_LINE_PITCH, COL_DIM, text_fade);
+        }
+    }
+
+    // Footer legend
+    const char* footer_text = s_ui.gp_capturing
+        ? LOC_own("PRESS BUTTON TO BIND  START/ESC: CANCEL  SELECT/DEL: CLEAR")
+        : LOC_own("UP/DOWN: SELECT  CONFIRM: REBIND  BACK: RETURN");
+    const SLONG footer_scale = fit_font_scale(footer_text, FOOTER_MAX_W, FOOTER_BASE_SCALE, FOOTER_MIN_SCALE);
+    const std::string footer_fit = truncate_to_px_scaled(footer_text, FOOTER_MAX_W, footer_scale);
+    draw_shadow_centred(footer_fit.c_str(), VIRTUAL_CENTRE_X,
+        FOOTER_Y + scaled_text_y_adjust(footer_scale), COL_FOOTER, text_fade, footer_scale);
+
+    POLY_frame_draw(UC_FALSE, UC_FALSE);
+    POLY_frame_init(UC_FALSE, UC_FALSE);
+}
+
+void wg_clamp_scroll(void)
+{
+    s_ui.wg_active_group = std::clamp(s_ui.wg_active_group, 0, GP_WEAPON_GROUP_COUNT - 1);
+    s_ui.wg_selected = std::clamp(s_ui.wg_selected, 0, WG_TOTAL_ROWS - 1);
+    if (s_ui.wg_selected < s_ui.wg_scroll)
+        s_ui.wg_scroll = s_ui.wg_selected;
+    if (s_ui.wg_selected >= s_ui.wg_scroll + KB_LIST_VISIBLE_ROWS)
+        s_ui.wg_scroll = s_ui.wg_selected - KB_LIST_VISIBLE_ROWS + 1;
+    const int max_scroll = std::max(0, WG_TOTAL_ROWS - KB_LIST_VISIBLE_ROWS);
+    s_ui.wg_scroll = std::clamp(s_ui.wg_scroll, 0, max_scroll);
+}
+
+void open_weapon_groups_subview(void)
+{
+    s_ui.subview = SettingsSubView::GamepadWeaponGroups;
+    s_ui.wg_active_group = std::clamp(s_ui.wg_active_group, 0, GP_WEAPON_GROUP_COUNT - 1);
+    s_ui.wg_selected = 0;
+    s_ui.wg_scroll = 0;
+    s_ui.wg_status_text.clear();
+    s_ui.wg_status_until_ms = 0;
+    MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+}
+
+void wg_switch_group(int delta)
+{
+    s_ui.wg_active_group = (s_ui.wg_active_group + delta + GP_WEAPON_GROUP_COUNT) % GP_WEAPON_GROUP_COUNT;
+    s_ui.wg_status_text.clear();
+    s_ui.wg_status_until_ms = 0;
+    MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+}
+
+void handle_weapon_groups_nav(bool nav_up, bool nav_dn, bool nav_lt, bool nav_rt,
+    bool group_prev, bool group_next,
+    bool page_up, bool page_dn, bool home_key, bool end_key,
+    bool confirm, bool cancel)
+{
+    if (cancel) {
+        // Return to Gamepad Bindings preserving its scroll & selection state.
+        s_ui.subview = SettingsSubView::GamepadBindings;
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return;
+    }
+
+    // Left/Right or L1/R1 switches the active weapon group (1..5).
+    const bool prev_grp = nav_lt || group_prev;
+    const bool next_grp = nav_rt || group_next;
+    if (prev_grp && !next_grp) {
+        wg_switch_group(-1);
+        return;
+    }
+    if (next_grp && !prev_grp) {
+        wg_switch_group(+1);
+        return;
+    }
+
+    if (home_key) {
+        if (s_ui.wg_selected != 0) {
+            s_ui.wg_selected = 0;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+    if (end_key) {
+        if (s_ui.wg_selected != WG_TOTAL_ROWS - 1) {
+            s_ui.wg_selected = WG_TOTAL_ROWS - 1;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+    if (page_up) {
+        const int next = std::max(0, s_ui.wg_selected - KB_LIST_VISIBLE_ROWS);
+        if (next != s_ui.wg_selected) {
+            s_ui.wg_selected = next;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+    if (page_dn) {
+        const int next = std::min(WG_TOTAL_ROWS - 1, s_ui.wg_selected + KB_LIST_VISIBLE_ROWS);
+        if (next != s_ui.wg_selected) {
+            s_ui.wg_selected = next;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+    if (nav_up) {
+        if (s_ui.wg_selected > 0) {
+            s_ui.wg_selected--;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+    if (nav_dn) {
+        if (s_ui.wg_selected + 1 < WG_TOTAL_ROWS) {
+            s_ui.wg_selected++;
+            wg_clamp_scroll();
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        }
+        return;
+    }
+
+    if (confirm) {
+        if (s_ui.wg_selected >= 0 && s_ui.wg_selected < GP_WITEM_COUNT) {
+            KEYBINDS_gp_group_toggle_item(
+                s_ui.wg_active_group, static_cast<GamepadWeaponItem>(s_ui.wg_selected));
+            s_ui.wg_status_text.clear();
+            s_ui.wg_status_until_ms = 0;
+            MFX_play_stereo(1, S_MENU_CLICK_START, MFX_REPLACE);
+        } else if (s_ui.wg_selected == WG_ROW_CLEAR_GROUP) {
+            KEYBINDS_gp_group_clear(s_ui.wg_active_group);
+            set_wg_status(LOC_own("Group cleared."));
+            MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        } else if (s_ui.wg_selected == WG_ROW_RESET_GROUPS) {
+            KEYBINDS_gp_groups_reset_defaults();
+            set_wg_status(LOC_own("All weapon groups reset to defaults."));
+            MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        }
+    }
+}
+
+void render_weapon_groups_subview(float alpha_factor, bool in_pause)
+{
+    PolyPage::UIModeScope _ui_scope(ui_coords::UIAnchor::CENTER_CENTER);
+
+    const SWORD text_fade = static_cast<SWORD>(std::clamp(
+        static_cast<int>((1.0f - alpha_factor) * MAX_BYTE_F), 0, MAX_BYTE_I));
+    const UBYTE glyph_alpha = static_cast<UBYTE>(std::clamp(
+        static_cast<int>(std::lround(alpha_factor * static_cast<float>(INPUT_GLYPH_ALPHA_OPAQUE))),
+        0, static_cast<int>(INPUT_GLYPH_ALPHA_OPAQUE)));
+    const ULONG bg_panel = in_pause ? BG_PANEL_PAUSE : BG_PANEL_FE;
+    const ULONG bg_detail = in_pause ? BG_DETAIL_PAUSE : BG_DETAIL_FE;
+
+    wg_clamp_scroll();
+    const bool scrollable = (WG_TOTAL_ROWS > KB_LIST_VISIBLE_ROWS);
+    const float row_hl_right_x = scrollable ? ROW_HL_RIGHT_SCROLL_X : (BOX_X2 - BOX_PAD_X);
+    const SLONG row_val_right_x = scrollable ? ROW_VALUE_RIGHT_SCROLL_X : ROW_VALUE_RIGHT_X;
+
+    // ---- Pass 1: Panels, column header, selection highlight, scrollbar ----
+    PANEL_draw_quad(BOX_X1, TABS_Y1, BOX_X2, TABS_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_panel, alpha_factor));
+    PANEL_draw_quad(BOX_X1, LIST_Y1, BOX_X2, LIST_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_panel, alpha_factor));
+    PANEL_draw_quad(BOX_X1, INFO_Y1, BOX_X2, INFO_Y2, POLY_PAGE_COLOUR_ALPHA, scale_alpha(bg_detail, alpha_factor));
+
+    PANEL_draw_quad(BOX_X1 + BOX_PAD_X, KB_COL_HDR_Y1 + 1.0f, BOX_X2 - BOX_PAD_X, KB_COL_HDR_Y2,
+        POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_COL_HDR, alpha_factor));
+
+    const int visible = std::min(WG_TOTAL_ROWS - s_ui.wg_scroll, KB_LIST_VISIBLE_ROWS);
+    for (int r = 0; r < visible; ++r) {
+        const int list_idx = s_ui.wg_scroll + r;
+        if (list_idx == s_ui.wg_selected) {
+            const float ry = KB_ROW_Y0 + static_cast<float>(r) * KB_ROW_PITCH;
+            PANEL_draw_quad(BOX_X1 + BOX_PAD_X, ry, row_hl_right_x, ry + KB_ROW_H,
+                POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_ROW_SEL, alpha_factor));
+        }
+    }
+
+    if (scrollable) {
+        const float track_h = KB_SCROLL_TRACK_Y2 - KB_SCROLL_TRACK_Y1;
+        const float thumb_h = std::max(SCROLLBAR_MIN_THUMB_H,
+            track_h * (static_cast<float>(KB_LIST_VISIBLE_ROWS) / static_cast<float>(WG_TOTAL_ROWS)));
+        const int max_scroll = WG_TOTAL_ROWS - KB_LIST_VISIBLE_ROWS;
+        const float scroll_frac = (max_scroll > 0)
+            ? (static_cast<float>(s_ui.wg_scroll) / static_cast<float>(max_scroll))
+            : 0.0f;
+        const float thumb_y1 = KB_SCROLL_TRACK_Y1 + (track_h - thumb_h) * scroll_frac;
+        const float thumb_y2 = thumb_y1 + thumb_h;
+
+        PANEL_draw_quad(SCROLLBAR_X1, KB_SCROLL_TRACK_Y1, SCROLLBAR_X2, KB_SCROLL_TRACK_Y2,
+            POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SCROLL_TRACK, alpha_factor));
+        PANEL_draw_quad(SCROLLBAR_X1, thumb_y1, SCROLLBAR_X2, thumb_y2,
+            POLY_PAGE_COLOUR_ALPHA, scale_alpha(BG_SCROLL_THUMB, alpha_factor));
+
+        const bool has_above = (s_ui.wg_scroll > 0);
+        const bool has_below = (s_ui.wg_scroll + KB_LIST_VISIBLE_ROWS < WG_TOTAL_ROWS);
+        draw_scroll_arrow(SCROLLBAR_CENTRE_X, KB_SCROLL_ARROW_TOP_Y1, /*point_up=*/true,
+            scale_alpha(has_above ? BG_SCROLL_ARROW_ACTIVE : BG_SCROLL_ARROW_DIM, alpha_factor));
+        draw_scroll_arrow(SCROLLBAR_CENTRE_X, KB_SCROLL_ARROW_BOT_Y2 - SCROLL_ARROW_H, /*point_up=*/false,
+            scale_alpha(has_below ? BG_SCROLL_ARROW_ACTIVE : BG_SCROLL_ARROW_DIM, alpha_factor));
+    }
+
+    POLY_frame_draw(UC_FALSE, UC_FALSE);
+    POLY_frame_init(UC_FALSE, UC_FALSE);
+
+    // ---- Pass 2: Header, rows, info strip, footer -------------------------
+    if (in_pause) {
+        MENUFONT_AltScope _alt_font;
+        MENUFONT_fadein_draw(VIRTUAL_CENTRE_X, PAUSE_TITLE_Y, MAX_BYTE_I, LOC_own_menu("SETTINGS"));
+    }
+
+    // Header left: title
+    const char* wg_title = LOC_own("WEAPON GROUPS");
+    const SLONG title_scale = fit_font_scale(wg_title, WG_HDR_SIDE_MAX_PX, SMALL_FONT_SCALE, KB_HDR_TITLE_MIN_SCALE);
+    const std::string title_fit = truncate_to_px_scaled(wg_title, WG_HDR_SIDE_MAX_PX, title_scale);
+    draw_shadow_text(title_fit.c_str(), ROW_LABEL_X,
+        KB_HDR_TEXT_Y + scaled_text_y_adjust(title_scale), COL_DIM, text_fade, title_scale);
+
+    // Header center: "< GROUP N / 5 >"
+    char grp_hdr[64];
+    std::snprintf(grp_hdr, sizeof(grp_hdr), "< %s %d / %d >",
+        LOC_own("GROUP"), s_ui.wg_active_group + 1, GP_WEAPON_GROUP_COUNT);
+    const SLONG grp_scale = fit_font_scale(grp_hdr, WG_HDR_CENTER_MAX_PX, SMALL_FONT_SCALE, KB_HDR_TITLE_MIN_SCALE);
+    const std::string grp_fit = truncate_to_px_scaled(grp_hdr, WG_HDR_CENTER_MAX_PX, grp_scale);
+    draw_shadow_centred(grp_fit.c_str(), VIRTUAL_CENTRE_X,
+        KB_HDR_TEXT_Y + scaled_text_y_adjust(grp_scale), COL_GOLD, text_fade, grp_scale);
+
+    // Header right: currently bound gamepad button glyph (or "--")
+    const GamepadAction grp_act = static_cast<GamepadAction>(GP_FOOT_WEAPON_GROUP_1 + s_ui.wg_active_group);
+    const GamepadBind grp_bind = KEYBINDS_gp_get(grp_act);
+    const char* grp_glyph = KEYBINDS_gp_bind_to_glyph_token(grp_bind);
+    const char* btn_prefix = LOC_own("Button:");
+    if (grp_bind.kind == GP_BIND_BTN && grp_glyph && grp_glyph[0]) {
+        const float adv = input_glyph_cell_advance(KB_GLYPH_SINGLE_H);
+        const float gx = static_cast<float>(ROW_VALUE_RIGHT_X) - adv;
+        const float gy = TABS_Y1 + (TABS_Y2 - TABS_Y1 - KB_GLYPH_SINGLE_H) * 0.5f;
+        draw_gamepad_glyph_id(grp_glyph, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
+
+        const SLONG prefix_right_x = static_cast<SLONG>(gx) - WG_HDR_GLYPH_GAP_PX;
+        const SLONG prefix_max_px = std::max<SLONG>(
+            0, WG_HDR_SIDE_MAX_PX - static_cast<SLONG>(adv) - WG_HDR_GLYPH_GAP_PX);
+        const SLONG prefix_scale = fit_font_scale(
+            btn_prefix, prefix_max_px, KB_COL_HDR_SCALE, KB_HDR_NOTE_MIN_SCALE);
+        const std::string prefix_fit = truncate_to_px_scaled(btn_prefix, prefix_max_px, prefix_scale);
+        draw_shadow_right_scaled(prefix_fit.c_str(), prefix_right_x,
+            KB_HDR_TEXT_Y + scaled_text_y_adjust(prefix_scale), COL_DIM, text_fade, prefix_scale);
+    } else {
+        const char* unbound_str = "--";
+        const SLONG unbound_w = measure_text_px_scaled(unbound_str, SMALL_FONT_SCALE);
+        draw_shadow_right(unbound_str, ROW_VALUE_RIGHT_X, KB_HDR_TEXT_Y, COL_MUTED, text_fade);
+
+        const SLONG prefix_right_x = ROW_VALUE_RIGHT_X - unbound_w - WG_HDR_GLYPH_GAP_PX;
+        const SLONG prefix_max_px = std::max<SLONG>(0, WG_HDR_SIDE_MAX_PX - unbound_w - WG_HDR_GLYPH_GAP_PX);
+        const SLONG prefix_scale = fit_font_scale(
+            btn_prefix, prefix_max_px, KB_COL_HDR_SCALE, KB_HDR_NOTE_MIN_SCALE);
+        const std::string prefix_fit = truncate_to_px_scaled(btn_prefix, prefix_max_px, prefix_scale);
+        draw_shadow_right_scaled(prefix_fit.c_str(), prefix_right_x,
+            KB_HDR_TEXT_Y + scaled_text_y_adjust(prefix_scale), COL_DIM, text_fade, prefix_scale);
+    }
+
+    // Column headers
+    const SLONG col_hdr_y = KB_COL_HDR_TEXT_Y + scaled_text_y_adjust(KB_COL_HDR_SCALE);
+    draw_shadow_text(LOC_own("WEAPON / ITEM"), GP_COL_ACTION_X, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
+    draw_shadow_right_scaled(LOC_own("INCLUDED"), row_val_right_x, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
+
+    // 11 scrollable rows: 9 canonical weapon items + Clear Group + Reset Groups to Defaults
+    const uint16_t mask = KEYBINDS_gp_group_get_mask(s_ui.wg_active_group);
+    const char* on_str = LOC_own("On");
+    const char* off_str = LOC_own("Off");
+    for (int r = 0; r < visible; ++r) {
+        const int list_idx = s_ui.wg_scroll + r;
+        const bool is_sel = (list_idx == s_ui.wg_selected);
+        const float ry = KB_ROW_Y0 + static_cast<float>(r) * KB_ROW_PITCH;
+        const SLONG text_y = static_cast<SLONG>(ry) + KB_ROW_TEXT_Y_OFFSET;
+
+        if (list_idx < GP_WITEM_COUNT) {
+            const GamepadWeaponItem item = static_cast<GamepadWeaponItem>(list_idx);
+            const bool enabled = (mask & static_cast<uint16_t>(1u << static_cast<unsigned>(list_idx))) != 0;
+            const char* item_lbl = KEYBINDS_gp_weapon_item_label(item);
+            const SLONG lbl_scale = fit_font_scale(
+                item_lbl, WG_LABEL_MAX_PX, SMALL_FONT_SCALE, KB_COL_ACTION_MIN_SCALE);
+            const std::string lbl_fit = truncate_to_px_scaled(item_lbl, WG_LABEL_MAX_PX, lbl_scale);
+            draw_shadow_text(lbl_fit.c_str(), GP_COL_ACTION_X, text_y + scaled_text_y_adjust(lbl_scale),
+                is_sel ? COL_WHITE : (enabled ? COL_NORMAL : COL_DIM), text_fade, lbl_scale);
+
+            const ULONG val_col = enabled
+                ? (is_sel ? COL_GOLD : COL_ACCENT)
+                : (is_sel ? COL_WHITE : COL_MUTED);
+            draw_shadow_right(enabled ? on_str : off_str, row_val_right_x, text_y, val_col, text_fade);
+        } else if (list_idx == WG_ROW_CLEAR_GROUP) {
+            const char* clear_raw = LOC_own("Clear Group");
+            const std::string clear_str = is_sel
+                ? (std::string("> ") + clear_raw + " <")
+                : std::string(clear_raw);
+            draw_shadow_centred(clear_str.c_str(), VIRTUAL_CENTRE_X, text_y,
+                is_sel ? COL_GOLD : COL_NORMAL, text_fade);
+        } else if (list_idx == WG_ROW_RESET_GROUPS) {
+            const char* reset_raw = LOC_own("Reset Groups to Defaults");
+            const std::string reset_str = is_sel
+                ? (std::string("> ") + reset_raw + " <")
+                : std::string(reset_raw);
+            draw_shadow_centred(reset_str.c_str(), VIRTUAL_CENTRE_X, text_y,
+                is_sel ? COL_GOLD : COL_NORMAL, text_fade);
+        }
+    }
+
+    // Info strip: instructions (or status) on line 0 + active group item summary on line 1
+    if (wg_status_active()) {
+        draw_shadow_text(truncate_to_px(s_ui.wg_status_text, INFO_WRAP_W).c_str(),
+            INFO_TEXT_X, INFO_LINE0_Y, COL_GOLD, text_fade);
+    } else {
+        const std::string instr = std::string(LOC_own("Left/Right or L1/R1: Switch group"))
+            + "   " + LOC_own("Confirm: Toggle item");
+        const SLONG instr_scale = fit_font_scale(instr.c_str(), INFO_WRAP_W, SMALL_FONT_SCALE, FOOTER_MIN_SCALE);
+        const std::string instr_fit = truncate_to_px_scaled(instr, INFO_WRAP_W, instr_scale);
+        draw_shadow_text(instr_fit.c_str(), INFO_TEXT_X,
+            INFO_LINE0_Y + scaled_text_y_adjust(instr_scale), COL_DIM, text_fade, instr_scale);
+    }
+
+    const std::string summary = KEYBINDS_gp_group_summary(s_ui.wg_active_group, /*localize=*/true);
+    const std::string summary_line = std::string(LOC_own("Active group")) + ": "
+        + (summary.empty() ? std::string(LOC_own("Empty")) : summary);
+    const SLONG sum_scale = fit_font_scale(summary_line.c_str(), INFO_WRAP_W, SMALL_FONT_SCALE, FOOTER_MIN_SCALE);
+    const std::string sum_fit = truncate_to_px_scaled(summary_line, INFO_WRAP_W, sum_scale);
+    draw_shadow_text(sum_fit.c_str(), INFO_TEXT_X,
+        INFO_LINE0_Y + INFO_LINE_PITCH + scaled_text_y_adjust(sum_scale),
+        summary.empty() ? COL_MUTED : COL_ACCENT, text_fade, sum_scale);
+
+    // Footer legend
+    const char* footer_text = LOC_own("UP/DOWN: SELECT  LEFT/RIGHT OR L1/R1: GROUP  CONFIRM: TOGGLE  BACK: RETURN");
     const SLONG footer_scale = fit_font_scale(footer_text, FOOTER_MAX_W, FOOTER_BASE_SCALE, FOOTER_MIN_SCALE);
     const std::string footer_fit = truncate_to_px_scaled(footer_text, FOOTER_MAX_W, footer_scale);
     draw_shadow_centred(footer_fit.c_str(), VIRTUAL_CENTRE_X,
@@ -2713,6 +3740,14 @@ void render_settings_shared(float alpha_factor, bool in_pause)
 {
     if (s_ui.subview == SettingsSubView::KeyBindings) {
         render_keybinds_subview(alpha_factor, in_pause);
+        return;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadBindings) {
+        render_gamepad_bindings_subview(alpha_factor, in_pause);
+        return;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadWeaponGroups) {
+        render_weapon_groups_subview(alpha_factor, in_pause);
         return;
     }
     if (s_ui.subview == SettingsSubView::About) {
@@ -3043,9 +4078,12 @@ bool SETTINGS_frontend_handle_input(SLONG input, UBYTE any_button, UBYTE* out_re
     if ((fade_mode & FE_FADE_OUT_MASK) == FE_FADE_OUT_STATE)
         return true;
 
-    // Active key/mouse capture owns all input before any menu/cancel/confirm handling.
+    // Active key/mouse or gamepad capture owns all input before any menu/cancel/confirm handling.
     if (SETTINGS_is_capturing_input()) {
-        process_keybind_capture();
+        if (s_ui.subview == SettingsSubView::GamepadBindings)
+            process_gamepad_capture();
+        else
+            process_keybind_capture();
         return true;
     }
 
@@ -3060,10 +4098,32 @@ bool SETTINGS_frontend_handle_input(SLONG input, UBYTE any_button, UBYTE* out_re
         || input_key_just_pressed(ACT_MENU_CONFIRM_3_KKEY)
         || (any_button != 0);
 
-    // Sub-views (Key Bindings and About) own input while open.
+    // Sub-views (Key Bindings, Gamepad Bindings, Edit Weapon Groups, About) own input while open.
     if (s_ui.subview == SettingsSubView::KeyBindings) {
         handle_keybinds_nav(
             nav_up, nav_dn,
+            input_key_just_pressed(ACT_MENU_FORM_PAGE_UP_KKEY),
+            input_key_just_pressed(ACT_MENU_FORM_PAGE_DOWN_KKEY),
+            input_key_just_pressed(ACT_MENU_PAGE_FIRST_KKEY),
+            input_key_just_pressed(ACT_MENU_PAGE_LAST_KKEY),
+            confirm, cancel);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadBindings) {
+        handle_gamepad_bindings_nav(
+            nav_up, nav_dn,
+            input_key_just_pressed(ACT_MENU_FORM_PAGE_UP_KKEY),
+            input_key_just_pressed(ACT_MENU_FORM_PAGE_DOWN_KKEY),
+            input_key_just_pressed(ACT_MENU_PAGE_FIRST_KKEY),
+            input_key_just_pressed(ACT_MENU_PAGE_LAST_KKEY),
+            confirm, cancel);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadWeaponGroups) {
+        handle_weapon_groups_nav(
+            nav_up, nav_dn, nav_lt, nav_rt,
+            input_btn_just_pressed(GBTN_L1),
+            input_btn_just_pressed(GBTN_R1),
             input_key_just_pressed(ACT_MENU_FORM_PAGE_UP_KKEY),
             input_key_just_pressed(ACT_MENU_FORM_PAGE_DOWN_KKEY),
             input_key_just_pressed(ACT_MENU_PAGE_FIRST_KKEY),
@@ -3169,7 +4229,8 @@ bool SETTINGS_is_capturing_input(void)
 {
     if (!g_feature_flags.ext_settings_menu)
         return false;
-    return s_ui.subview == SettingsSubView::KeyBindings && s_ui.kb_capturing;
+    return (s_ui.subview == SettingsSubView::KeyBindings && s_ui.kb_capturing)
+        || (s_ui.subview == SettingsSubView::GamepadBindings && s_ui.gp_capturing);
 }
 
 bool SETTINGS_pause_handle_cancel(void)
@@ -3177,9 +4238,20 @@ bool SETTINGS_pause_handle_cancel(void)
     if (!g_feature_flags.ext_settings_menu)
         return false;
     // Defensive fallback: gamemenu.cpp suppresses pause-cancel while capturing,
-    // so capture cancels inside process_keybind_capture(), but guard here too.
+    // so capture cancels inside process_*_capture(), but guard here too.
     if (s_ui.subview == SettingsSubView::KeyBindings && s_ui.kb_capturing) {
         exit_keybind_capture();
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadBindings && s_ui.gp_capturing) {
+        exit_gamepad_capture();
+        MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadWeaponGroups) {
+        // Return to Gamepad Bindings preserving scroll & selection state.
+        s_ui.subview = SettingsSubView::GamepadBindings;
         MFX_play_stereo(1, S_MENU_CLICK_END, MFX_REPLACE);
         return true;
     }
@@ -3202,11 +4274,14 @@ bool SETTINGS_pause_process(void)
     if (!g_feature_flags.ext_settings_menu)
         return false;
 
-    // Pre-consume bypass: while capturing a key/mouse button, read raw edges
-    // directly before the pause confirm pre-consume (input_key_force_release on
-    // Space/Enter) or auto-repeat logic can swallow the bound key.
+    // Pre-consume bypass: while capturing a key/mouse or gamepad button, read
+    // raw edges directly before the pause confirm pre-consume (force_release on
+    // Space/Enter, consume on Cross/A) or auto-repeat logic can swallow the input.
     if (SETTINGS_is_capturing_input()) {
-        process_keybind_capture();
+        if (s_ui.subview == SettingsSubView::GamepadBindings)
+            process_gamepad_capture();
+        else
+            process_keybind_capture();
         return true;
     }
 
@@ -3311,6 +4386,19 @@ bool SETTINGS_pause_process(void)
 
     if (s_ui.subview == SettingsSubView::KeyBindings) {
         handle_keybinds_nav(nav_up, nav_dn, page_up, page_dn, home_key, end_key, confirm, /*cancel=*/false);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadBindings) {
+        handle_gamepad_bindings_nav(nav_up, nav_dn, page_up, page_dn, home_key, end_key, confirm, /*cancel=*/false);
+        return true;
+    }
+    if (s_ui.subview == SettingsSubView::GamepadWeaponGroups) {
+        handle_weapon_groups_nav(
+            nav_up, nav_dn, nav_lt, nav_rt,
+            input_btn_just_pressed(GBTN_L1),
+            input_btn_just_pressed(GBTN_R1),
+            page_up, page_dn, home_key, end_key,
+            confirm, /*cancel=*/false);
         return true;
     }
     if (s_ui.subview == SettingsSubView::About) {

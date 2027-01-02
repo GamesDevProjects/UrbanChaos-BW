@@ -1358,6 +1358,83 @@ static void weapon_select_algorithm(Thing* darci, Thing* player)
     controls_equip(darci, player, (SLONG)list[next]);
 }
 
+// Gamepad custom weapon group switching (GP_FOOT_WEAPON_GROUP_1..5).
+// Cycles owned items configured for `group_idx` in canonical bit order
+// (Fists -> Pistol -> M16 -> Shotgun -> Grenade -> Bat -> Knife -> Explosives
+// -> Wire Cutter). When >1 owned item exists in the group, skips 0-ammo
+// firearms (Pistol / M16 / Shotgun) while keeping the currently equipped weapon
+// in `usable` for stable index lookup, falling back to `owned` if filtering
+// drops all non-current candidates. Single-item groups always equip even at 0
+// ammo.
+static void controls_select_weapon_group(Thing* darci, Thing* player, int group_idx)
+{
+    const uint16_t mask = KEYBINDS_gp_group_get_mask(group_idx);
+    if (mask == 0)
+        return;
+
+    SLONG owned[GP_WITEM_COUNT];
+    SLONG owned_count = 0;
+    for (int i = 0; i < GP_WITEM_COUNT; ++i) {
+        const uint16_t bit = static_cast<uint16_t>(1u << i);
+        if ((mask & bit) == 0)
+            continue;
+        const GamepadWeaponItemInfo& info = KEYBINDS_gp_weapon_item_info(static_cast<GamepadWeaponItem>(i));
+        const SLONG st = info.special_type;
+        const bool is_owned = (st == SPECIAL_NONE)
+            ? true
+            : ((st == SPECIAL_GUN)
+                ? ((darci->Flags & FLAGS_HAS_GUN) != 0)
+                : (dpad_find_inventory_slot_by_type(darci, st) >= 0));
+        if (is_owned)
+            owned[owned_count++] = st;
+    }
+
+    if (owned_count == 0)
+        return;
+
+    const SLONG cur = CONTROLS_current_weapon_type(darci);
+
+    SLONG usable[GP_WITEM_COUNT];
+    SLONG usable_count = 0;
+    if (owned_count > 1) {
+        SLONG non_cur_usable = 0;
+        for (SLONG i = 0; i < owned_count; ++i) {
+            const SLONG st = owned[i];
+            const bool is_firearm = (st == SPECIAL_GUN || st == SPECIAL_AK47 || st == SPECIAL_SHOTGUN);
+            const bool keep = (st == cur) || !is_firearm || r3_ranged_owned_with_ammo(darci, st);
+            if (keep) {
+                usable[usable_count++] = st;
+                if (st != cur)
+                    non_cur_usable++;
+            }
+        }
+        if (non_cur_usable == 0) {
+            for (SLONG i = 0; i < owned_count; ++i)
+                usable[i] = owned[i];
+            usable_count = owned_count;
+        }
+    } else {
+        usable[0] = owned[0];
+        usable_count = 1;
+    }
+
+    SLONG idx = -1;
+    for (SLONG i = 0; i < usable_count; ++i) {
+        if (usable[i] == cur) {
+            idx = i;
+            break;
+        }
+    }
+
+    if (idx < 0) {
+        controls_equip(darci, player, usable[0]);
+    } else if (usable_count == 1) {
+        controls_show_popup(darci, player);
+    } else {
+        controls_equip(darci, player, usable[(idx + 1) % usable_count]);
+    }
+}
+
 // Classic 1999 best-weapon priority (uc_orig CONTROLS_get_best_item: AK47=6,
 // Shotgun=5, Pistol=4, Knife=3, Bat=2, Grenade=1). Firearms and grenades
 // require remaining ammo; melee weapons are eligible whenever owned.
@@ -1849,36 +1926,32 @@ void process_controls(void)
             // snapshot) — Player->Pressed only refreshes per physics tick, so at
             // high render rate it would re-fire across frames (issue #20).
             //
-            //   R3 (gamepad) / middle-mouse (KBM): switch to the next weapon
-            //     (own R3 order, skips empty firearms).
-            //   Mouse wheel / R3 + D-pad ↑↓        : scroll the inventory popup.
-            //   D-pad (no R3): ↑ pistol, ← AK, → shotgun, ↓ melee, ↑+→ grenade.
-            //   Keyboard 1-4: pistol / AK / shotgun / grenade. Backtick (`): melee.
+            //   Gamepad GP_FOOT_WEAPON_NEXT (default R3): tap on release = next
+            //     weapon (weapon_select_algorithm); hold + D-Pad Up/Down = scroll
+            //     inventory popup (left stick stays free for movement).
+            //   Gamepad GP_FOOT_WEAPON_GROUP_1..5: cycle owned items in each
+            //     configured custom weapon group.
+            //   KBM Modern: 1-4 / backtick / MMB / mouse wheel (rebindable).
 
-            const bool r3_held = input_btn_held(ACT_FOOT_INVENTORY_GBTN);
+            const GamepadBind next_bind = KEYBINDS_gp_get(GP_FOOT_WEAPON_NEXT);
+            const bool next_weapon_held = KEYBINDS_gp_held(GP_FOOT_WEAPON_NEXT);
 
-            // R3 doubles as a scroll modifier, so the select algorithm fires on
-            // RELEASE — and only if a D-pad ↑/↓ scroll did NOT happen during the
-            // hold (a scroll means the player was browsing, not tapping). The
-            // press just shows the popup. Middle-mouse has no such conflict (the
-            // wheel is independent) → it runs the algorithm on press instead.
+            // Next Weapon doubles as a scroll modifier (hold + D-Pad Up/Down),
+            // so the select algorithm fires on RELEASE — and only if a D-Pad
+            // scroll did NOT happen during the hold. Pressing opens the popup.
             static bool s_r3_scroll_used = false;
-            if (input_btn_just_pressed(ACT_FOOT_INVENTORY_GBTN)) {
+            if (KEYBINDS_gp_just_pressed(GP_FOOT_WEAPON_NEXT)) {
                 s_r3_scroll_used = false;
                 controls_show_popup(darci, the_player);
             }
 
-            const bool dpad_up = input_btn_just_pressed(ACT_FOOT_WEAPON_PISTOL_GBTN);
-            const bool dpad_left = input_btn_just_pressed(ACT_FOOT_WEAPON_AK47_GBTN);
-            const bool dpad_right = input_btn_just_pressed(ACT_FOOT_WEAPON_SHOTGUN_GBTN);
-            const bool dpad_down = input_btn_just_pressed(ACT_FOOT_WEAPON_MELEE_CYCLE_GBTN);
-
-            if (r3_held) {
-                // R3 held: D-pad ↑/↓ AND left-stick ↑/↓ scroll the inventory;
-                // other D-pad ignored. Stick uses the virtual-direction edge so
-                // one push = one step (like the D-pad).
-                const bool scroll_up = dpad_up || input_stick_just_pressed(GAXIS_LEFT, GDIR_UP);
-                const bool scroll_down = dpad_down || input_stick_just_pressed(GAXIS_LEFT, GDIR_DOWN);
+            if (next_weapon_held) {
+                // Next Weapon held: D-Pad Up/Down ONLY scrolls the inventory
+                // (never hijacks the left stick so Darci can move freely).
+                // Guard against self-scroll if Next Weapon itself is rebound to
+                // D-Pad Up or D-Pad Down.
+                const bool scroll_up = (next_bind.code != GBTN_DPAD_UP) && input_btn_just_pressed(GBTN_DPAD_UP);
+                const bool scroll_down = (next_bind.code != GBTN_DPAD_DOWN) && input_btn_just_pressed(GBTN_DPAD_DOWN);
                 if (scroll_up) {
                     weapon_scroll(darci, the_player, -1);
                     s_r3_scroll_used = true;
@@ -1887,42 +1960,36 @@ void process_controls(void)
                     weapon_scroll(darci, the_player, +1);
                     s_r3_scroll_used = true;
                 }
-            } else {
-                // R3 not held: D-pad direct select + grenade on ↑+→ diagonal.
-                // Skipped while the cheat modifier (Select + L1 + L2) is held —
-                // the D-pad is the cheat-direction selector then.
-                const bool cheat_combo_active = input_btn_held(ACT_FOOT_CHEAT_MOD_SELECT_GBTN)
-                    && input_btn_held(ACT_FOOT_CHEAT_MOD_L1_GBTN)
-                    && input_btn_held(ACT_FOOT_CHEAT_MOD_L2_BTN_GBTN);
+            }
 
-                static bool s_diag_grenade_armed = false;
-                const bool up_held = input_btn_held(ACT_FOOT_WEAPON_PISTOL_GBTN);
-                const bool right_held = input_btn_held(ACT_FOOT_WEAPON_SHOTGUN_GBTN);
-
-                if (cheat_combo_active) {
-                    s_diag_grenade_armed = false;
-                } else if (up_held && right_held) {
-                    // ↑+→ together = grenade; fire once per diagonal engagement.
-                    if (!s_diag_grenade_armed) {
-                        controls_equip(darci, the_player, SPECIAL_GRENADE);
-                        s_diag_grenade_armed = true;
+            // Custom weapon groups (GP_FOOT_WEAPON_GROUP_1..5): skipped while
+            // the Dreamcast cheat modifier (Select + L1 + L2) is held so D-Pad
+            // cheat combos never double-fire weapon switching. Also suppress
+            // groups bound to D-Pad Up/Down while Next Weapon is held so
+            // Next Weapon + D-Pad Up/Down scrolls inventory cleanly.
+            const bool cheat_combo_active = input_btn_held(ACT_FOOT_CHEAT_MOD_SELECT_GBTN)
+                && input_btn_held(ACT_FOOT_CHEAT_MOD_L1_GBTN)
+                && input_btn_held(ACT_FOOT_CHEAT_MOD_L2_BTN_GBTN);
+            if (!cheat_combo_active) {
+                for (int g = 0; g < GP_WEAPON_GROUP_COUNT; ++g) {
+                    const GamepadAction group_act = static_cast<GamepadAction>(GP_FOOT_WEAPON_GROUP_1 + g);
+                    const GamepadBind bind = KEYBINDS_gp_get(group_act);
+                    if (bind.kind != GP_BIND_BTN)
+                        continue;
+                    if (next_weapon_held && (bind.code == GBTN_DPAD_UP || bind.code == GBTN_DPAD_DOWN))
+                        continue;
+                    if (KEYBINDS_gp_just_pressed(group_act)) {
+                        controls_select_weapon_group(darci, the_player, g);
+                        if (next_weapon_held)
+                            s_r3_scroll_used = true;
+                        break;
                     }
-                } else {
-                    s_diag_grenade_armed = false;
-                    if (dpad_up)
-                        controls_equip(darci, the_player, SPECIAL_GUN);
-                    else if (dpad_left)
-                        controls_equip(darci, the_player, SPECIAL_AK47);
-                    else if (dpad_right)
-                        controls_equip(darci, the_player, SPECIAL_SHOTGUN);
-                    else if (dpad_down)
-                        controls_dpad_select_melee(darci, the_player);
                 }
             }
 
-            // R3 release → run the weapon-select algorithm, unless the hold was
-            // used to scroll (then the press was "spent" browsing, not tapping).
-            if (input_btn_just_released(ACT_FOOT_INVENTORY_GBTN) && !s_r3_scroll_used)
+            // Next Weapon release -> run the weapon-select algorithm, unless
+            // the hold was used to scroll or select a weapon group.
+            if (KEYBINDS_gp_just_released(GP_FOOT_WEAPON_NEXT) && !s_r3_scroll_used)
                 weapon_select_algorithm(darci, the_player);
 
             const bool classic_kbm = KEYBINDS_is_classic_kbm_active();
@@ -1963,13 +2030,14 @@ void process_controls(void)
                 }
             } else {
                 // Gamepad active while Classic scheme is selected: gamepad
-                // D-pad/R3 above handles weapons; drain wheel to avoid stale scroll.
+                // GP_FOOT_WEAPON_GROUP_1..5 and GP_FOOT_WEAPON_NEXT above
+                // handle weapons; drain wheel to avoid stale scroll.
                 input_mouse_wheel_consume();
             }
 
-            // Keep the popup open as long as R3 (or Modern Next Weapon KBM bind) is held —
+            // Keep the popup open as long as Next Weapon (gamepad or Modern KBM) is held —
             // the wheel stays up while browsing, then lingers normally after release.
-            if (r3_held || (!classic_scheme && KEYBINDS_modern_held(KB_MOD_FOOT_WEAPON_NEXT)))
+            if (next_weapon_held || (!classic_scheme && KEYBINDS_modern_held(KB_MOD_FOOT_WEAPON_NEXT)))
                 CONTROLS_inventory_mode = 3000;
 
             if (CONTROLS_inventory_mode) {

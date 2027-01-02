@@ -3004,8 +3004,9 @@ ULONG apply_button_input(Thing* p_player, Thing* p_person, ULONG input)
     // through unchanged (when stick is centred, dx_c/dy_c are ~0 and the
     // dominance check would mis-classify centred-stick as side-ish).
     if (p_person->State == STATE_DANGLING && !KEYBINDS_is_classic_kbm_active() && input_gamepad_connected()) {
-        const SLONG axis_x = input_stick_x_axis_raw(ACT_FOOT_MOVE_GAXIS);
-        const SLONG axis_y = input_stick_y_axis_raw(ACT_FOOT_MOVE_GAXIS);
+        const int move_stick = KEYBINDS_gp_move_stick();
+        const SLONG axis_x = input_stick_x_axis_raw(move_stick);
+        const SLONG axis_y = input_stick_y_axis_raw(move_stick);
         const SLONG dx_c = axis_x - 32768;
         const SLONG dy_c = axis_y - 32768;
         const bool stick_active = (abs(dx_c) > 8192) || (abs(dy_c) > 8192);
@@ -4132,7 +4133,7 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         const bool kb_siren = gameplay && !EWAY_stop_player_moving()
             && KEYBINDS_classic_press_pending(KB_CLS_JUMP);
         KEYBINDS_classic_consume(KB_CLS_JUMP);
-        input_btn_consume(ACT_CAR_SIREN_GBTN);
+        KEYBINDS_gp_consume(GP_CAR_SIREN);
         if (kb_siren)
             veh->DControl |= VEH_SIREN;
 
@@ -4154,14 +4155,14 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         ctl_reverse = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_REVERSE);
         ctl_brake = gameplay && KEYBINDS_modern_held(KB_MOD_CAR_BRAKE);
     } else {
-        // Triggers/bumpers read as digital bits here. Analog trigger position
-        // (for proportional gas) is read separately in vehicle.cpp.
-        // Left stick is STEERING ONLY (X axis); stick Y is intentionally
-        // ignored for gas/brake — the previous stick-Y mapping auto-braked
-        // mid-corner on slight pull-back / drift ("car brakes by itself").
-        ctl_accel = input_btn_held(ACT_CAR_ACCEL_GBTN); // R2
-        ctl_brake = input_btn_held(ACT_CAR_BRAKE_GBTN); // L1
-        ctl_reverse = input_btn_held(ACT_CAR_REVERSE_GBTN); // L2
+        // Gamepad pedals read via live KEYBINDS_gp_* bindings (defaults:
+        // R2 gas, L1 brake, L2 reverse). Proportional analog trigger scaling
+        // for gas (when GP_CAR_ACCEL is bound to L2/R2) is applied in
+        // vehicle.cpp::pedals(). Left/move stick is STEERING ONLY (X axis);
+        // stick Y is intentionally ignored for gas/brake.
+        ctl_accel = KEYBINDS_gp_held(GP_CAR_ACCEL);
+        ctl_brake = KEYBINDS_gp_held(GP_CAR_BRAKE);
+        ctl_reverse = KEYBINDS_gp_held(GP_CAR_REVERSE);
     }
 
     SWORD wSteering = 0;
@@ -4257,12 +4258,12 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
         // Classic scheme should never trigger Modern's E siren binding).
         const bool classic_scheme = (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC);
         const bool kb_siren = !classic_scheme && gameplay && KEYBINDS_modern_press_pending(KB_MOD_CAR_SIREN);
-        const bool pad_siren = input_btn_press_pending(ACT_CAR_SIREN_GBTN);
+        const bool pad_siren = KEYBINDS_gp_press_pending(GP_CAR_SIREN);
         if (classic_scheme)
             KEYBINDS_classic_consume(KB_CLS_JUMP);
         else
             KEYBINDS_modern_consume(KB_MOD_CAR_SIREN);
-        input_btn_consume(ACT_CAR_SIREN_GBTN);
+        KEYBINDS_gp_consume(GP_CAR_SIREN);
         if (kb_siren || pad_siren) {
             veh->DControl |= VEH_SIREN;
         }
@@ -4277,18 +4278,55 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
 // Pass INPUT_TYPE_KEY | INPUT_TYPE_JOY for full input; add INPUT_TYPE_GONEDOWN for edge-only.
 ULONG get_hardware_input(UWORD type)
 {
-    // Read and unconditionally drain sticky press_pending for all three
-    // Use/Action control paths every tick — even when input_debug is active,
-    // gameplay input is disabled, or another control scheme/device is active —
-    // so stale presses never leak across menus, cutscenes, debug overlays, or
-    // scheme/device switches. Read all three before consuming so identical
-    // Classic/Modern bindings cannot consume each other's pending flag.
-    const bool pad_use_pending = input_btn_press_pending(ACT_FOOT_USE_GBTN);
+    // Read sticky press_pending for Use/Action and gamepad Sprint every tick
+    // before consuming so identical bindings across schemes cannot consume
+    // each other's pending flag.
+    //
+    // Preserve a shared car-siren press_pending across get_hardware_input()
+    // when driving with gameplay input enabled and no tutorial overlay active
+    // so apply_button_input_car() consumes it later in the same tick instead of
+    // foot drains wiping it (cross-context actions GP_FOOT_SPRINT / GP_FOOT_USE
+    // vs GP_CAR_SIREN, and KB_MOD_FOOT_USE / KB_CLS_ACTION vs active KBM car
+    // siren can legally share the same button/key). When not driving, during a
+    // tutorial overlay (where hardware_input_continue() polls while physics is
+    // frozen), in input debug, or with gameplay input disabled, drain
+    // unconditionally so stale presses never leak across menus, cutscenes,
+    // tutorial overlays, debug overlays, or scheme/device switches.
+    const bool pad_use_pending = KEYBINDS_gp_press_pending(GP_FOOT_USE);
+    const bool pad_sprint_pending = KEYBINDS_gp_press_pending(GP_FOOT_SPRINT);
     const bool cls_action_pending = KEYBINDS_classic_press_pending(KB_CLS_ACTION);
     const bool mod_use_pending = KEYBINDS_modern_press_pending(KB_MOD_FOOT_USE);
-    input_btn_consume(ACT_FOOT_USE_GBTN);
-    KEYBINDS_classic_consume(KB_CLS_ACTION);
-    KEYBINDS_modern_consume(KB_MOD_FOOT_USE);
+
+    Thing* p_pc_drain = NET_PERSON(0);
+    const bool driving_now = p_pc_drain && p_pc_drain->Genus.Person
+        && (p_pc_drain->Genus.Person->Flags & FLAG_PERSON_DRIVING);
+    const bool defer_shared_siren = driving_now && !EWAY_tutorial_string && !input_debug_is_active() && input_gameplay_enabled();
+    const GamepadBind gp_siren_bind = KEYBINDS_gp_get(GP_CAR_SIREN);
+    const KbmBind kb_siren_bind = (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC)
+        ? KEYBINDS_get_classic(KB_CLS_JUMP)
+        : KEYBINDS_get_modern(KB_MOD_CAR_SIREN);
+
+    const bool gp_use_shares_siren = defer_shared_siren
+        && gp_siren_bind.kind == GP_BIND_BTN
+        && KEYBINDS_gp_get(GP_FOOT_USE) == gp_siren_bind;
+    const bool gp_sprint_shares_siren = defer_shared_siren
+        && gp_siren_bind.kind == GP_BIND_BTN
+        && KEYBINDS_gp_get(GP_FOOT_SPRINT) == gp_siren_bind;
+    const bool cls_action_shares_siren = defer_shared_siren
+        && kb_siren_bind.kind != KBM_BIND_NONE
+        && KEYBINDS_get_classic(KB_CLS_ACTION) == kb_siren_bind;
+    const bool mod_use_shares_siren = defer_shared_siren
+        && kb_siren_bind.kind != KBM_BIND_NONE
+        && KEYBINDS_get_modern(KB_MOD_FOOT_USE) == kb_siren_bind;
+
+    if (!gp_use_shares_siren)
+        KEYBINDS_gp_consume(GP_FOOT_USE);
+    if (!gp_sprint_shares_siren)
+        KEYBINDS_gp_consume(GP_FOOT_SPRINT);
+    if (!cls_action_shares_siren)
+        KEYBINDS_classic_consume(KB_CLS_ACTION);
+    if (!mod_use_shares_siren)
+        KEYBINDS_modern_consume(KB_MOD_FOOT_USE);
     g_action_fresh_press = false;
 
     // Modal input debug panel consumes all input — return no-input so
@@ -4351,17 +4389,12 @@ ULONG get_hardware_input(UWORD type)
                 // OpenChaos: D-Pad no longer drives on-foot movement. Use the
                 // raw (pre-D-Pad-override) stick axes — D-Pad presses don't
                 // mirror into the stick reading, so the D-Pad alone produces
-                // no character movement here. D-Pad buttons themselves are
-                // still readable via input_btn_held(11..14) for menu nav and
-                // any other consumer that wants them.
-                // While R3 (inventory) is held the left stick is repurposed as
-                // the weapon-popup scroll (read separately via the stick virtual-
-                // direction in process_controls), so suppress its on-foot
-                // movement here — otherwise the character would run while the
-                // player browses weapons. R3 isn't reachable in the car.
-                const bool r3_inventory_held = input_btn_held(ACT_FOOT_INVENTORY_GBTN);
-                const SLONG axis_x = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_x_axis_raw(ACT_FOOT_MOVE_GAXIS);
-                const SLONG axis_y = r3_inventory_held ? (SLONG)AXIS_CENTRE : input_stick_y_axis_raw(ACT_FOOT_MOVE_GAXIS);
+                // no character movement here. Movement stick stays active even
+                // while holding Next Weapon (inventory scroll is D-Pad Up/Down
+                // only, so Darci can move freely while browsing).
+                const int move_stick = KEYBINDS_gp_move_stick();
+                const SLONG axis_x = input_stick_x_axis_raw(move_stick);
+                const SLONG axis_y = input_stick_y_axis_raw(move_stick);
 
                 if (input_gamepad_connected()) {
                     // Analog stick mode: pack position into bits 18-31.
@@ -4429,21 +4462,24 @@ ULONG get_hardware_input(UWORD type)
                 // threshold constants below. l2_engaged is driven to false when
                 // input_trigger_raw returns 0 (no pad).
                 {
-                    // L2 analog trigger → engaged flag with hysteresis: engage at
-                    // the BOTTOM of travel (~88%), release on a short ease-up
-                    // (~78%) — same feel as the R2 bare-hand punch (weapon_feel
-                    // melee fire 225 / reset 200, raw 0..255). The shared
-                    // process_l2_tactical machine then does the rest, identically
-                    // to the keyboard Ctrl path. Operators mirror weapon_feel
-                    // (> fire / <= reset).
+                    // Tactical modifier (Slow Walk / Roll): when bound to an
+                    // analog trigger (L2/R2), use bottom-of-travel hysteresis
+                    // (> 225 engage / <= 200 release, matching weapon_feel
+                    // melee thresholds). When bound to a digital button, use
+                    // direct held state.
                     static bool l2_engaged = false;
-                    const SLONG l2_raw = input_trigger_raw(ACT_FOOT_TACTICAL_MODE_GTRIG);
-                    constexpr SLONG L2_ENGAGE_THRESHOLD = 225; // ~88% — near end of travel
-                    constexpr SLONG L2_RELEASE_THRESHOLD = 200; // ~78% — short release stroke
-                    if (!l2_engaged && l2_raw > L2_ENGAGE_THRESHOLD)
-                        l2_engaged = true;
-                    else if (l2_engaged && l2_raw <= L2_RELEASE_THRESHOLD)
-                        l2_engaged = false;
+                    const int tac_trig = KEYBINDS_gp_trigger_code(GP_FOOT_TACTICAL);
+                    if (tac_trig >= 0) {
+                        const SLONG l2_raw = input_trigger_raw(tac_trig);
+                        constexpr SLONG L2_ENGAGE_THRESHOLD = 225; // ~88% — near end of travel
+                        constexpr SLONG L2_RELEASE_THRESHOLD = 200; // ~78% — short release stroke
+                        if (!l2_engaged && l2_raw > L2_ENGAGE_THRESHOLD)
+                            l2_engaged = true;
+                        else if (l2_engaged && l2_raw <= L2_RELEASE_THRESHOLD)
+                            l2_engaged = false;
+                    } else {
+                        l2_engaged = KEYBINDS_gp_held(GP_FOOT_TACTICAL);
+                    }
 
                     // Camera-frame stick offset for the shared machine.
                     const SLONG dx_c = axis_x - AXIS_CENTRE;
@@ -4452,64 +4488,44 @@ ULONG get_hardware_input(UWORD type)
 
                     process_l2_tactical(l2_engaged, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                    // Zoom / Aim (L1) and Move Backward back-walk (rear stick cone).
+                    // Zoom / Aim (default L1) and Move Backward back-walk (rear stick cone).
                     process_zoom_and_backwalk(
-                        input_btn_held(ACT_FOOT_AIM_GBTN),
+                        KEYBINDS_gp_held(GP_FOOT_AIM),
                         dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
 
-                    // Gamepad L3 sprint: click while pushing stick to toggle sprint
-                    // (auto-clears when stick centres, driving, or stamina runs out);
-                    // holding L3 also sprints directly. Uses press_pending + consume
-                    // so fast clicks between 20 Hz physics ticks are never dropped.
+                    // Gamepad sprint (default L3): press while pushing stick to
+                    // toggle sprint (auto-clears when stick centres, driving, or
+                    // stamina runs out); holding sprint also sprints directly.
+                    // Uses press_pending + consume drained at top of function so
+                    // fast clicks between 20 Hz physics ticks are never dropped.
                     {
                         Thing* p_pc = NET_PERSON(0);
                         const bool driving = p_pc && p_pc->Genus.Person
                             && (p_pc->Genus.Person->Flags & FLAG_PERSON_DRIVING);
-                        const bool l3_held = input_btn_held(ACT_FOOT_SPRINT_GBTN);
-                        const bool l3_pressed = input_btn_press_pending(ACT_FOOT_SPRINT_GBTN);
-                        if (l3_pressed)
-                            input_btn_consume(ACT_FOOT_SPRINT_GBTN);
+                        const bool sprint_held = KEYBINDS_gp_held(GP_FOOT_SPRINT);
                         if (stick_in_deadzone || driving
                             || (p_pc && p_pc->Genus.Person && p_pc->Genus.Person->Stamina <= 0)) {
                             g_pad_sprint_latched = false;
-                        } else if (l3_pressed) {
+                        } else if (pad_sprint_pending) {
                             g_pad_sprint_latched = !g_pad_sprint_latched;
                         }
-                        if (!driving && !stick_in_deadzone && (l3_held || g_pad_sprint_latched)) {
+                        if (!driving && !stick_in_deadzone && (sprint_held || g_pad_sprint_latched)) {
                             input |= INPUT_MASK_SPRINT;
                             g_dwLastInputChangeTime = dwCurrentTime;
                         }
                     }
                 }
 
-                if (input_btn_held(ACT_FOOT_JUMP_GBTN)) {
+                if (KEYBINDS_gp_held(GP_FOOT_JUMP)) {
                     input |= INPUT_MASK_JUMP;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
-                // Triangle / Y — driving siren toggle (in-car only). The kick
-                // action lives on R1 (button 10) and no longer fires from
-                // Triangle. INPUT_CAR_PAD_SIREN == INPUT_MASK_KICK, so while
-                // driving the triangle press emits INPUT_MASK_KICK to flip
-                // the siren / lights. INPUT_MASK_CANCEL (widget-UI back-out)
-                // now comes from Circle (see ACT_FOOT_CANCEL_GBTN block below)
-                // — modern PlayStation convention: Cross confirms, Circle cancels.
-                if (input_btn_held(ACT_CAR_SIREN_GBTN)) {
-                    Thing* p_darci = NET_PERSON(0);
-                    const bool driving = p_darci && p_darci->Genus.Person && (p_darci->Genus.Person->Flags & FLAG_PERSON_DRIVING);
-                    if (driving) {
-                        input |= INPUT_MASK_KICK;
-                        g_dwLastInputChangeTime = dwCurrentTime;
-                    }
-                }
-
-                // R1 / RB — on-foot kick (button 10). Suppressed
-                // while driving because the player has no kick action in a
-                // vehicle (and the in-car CAN_PAD_SIREN bit is already covered
-                // by the Triangle path above; firing it again from R1 would
-                // toggle siren on every R1 press, which the player does not
-                // expect in-car).
-                if (input_btn_held(ACT_FOOT_KICK_GBTN)) {
+                // On-foot kick (default R1 / RB). Suppressed while driving
+                // because the player has no kick action in a vehicle (in-car
+                // siren is handled independently via VEH_SIREN in
+                // apply_button_input_car).
+                if (KEYBINDS_gp_held(GP_FOOT_KICK)) {
                     Thing* p_darci = NET_PERSON(0);
                     const bool driving = p_darci && p_darci->Genus.Person && (p_darci->Genus.Person->Flags & FLAG_PERSON_DRIVING);
                     if (!driving) {
@@ -4518,25 +4534,12 @@ ULONG get_hardware_input(UWORD type)
                     }
                 }
 
-                // Square/X previously mapped to PUNCH/shoot; removed so that
-                // punch & shoot live only on R2. Keep the button unbound in
-                // gameplay — nothing to do here.
-
                 if (input_btn_held(ACT_FOOT_START_GBTN)) {
                     input |= INPUT_MASK_START;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
-                // Weapon cycle / inventory rotation moved from Share/Back
-                // (button 4) to R3 (right stick click). Index 8 in rgbButtons
-                // matches SDL3_BTN_RIGHT_STICK and the DualSense R3 mapping.
-                if (input_btn_held(ACT_FOOT_INVENTORY_GBTN)) {
-                    input |= INPUT_MASK_SELECT;
-                    g_dwLastInputChangeTime = dwCurrentTime;
-                }
-
-                // L1 snaps camera behind on Zoom entry (in-car L1 is BRAKE, so
-                // driving suppresses it).
+                // Zoom / Aim snaps camera behind on entry (suppressed while driving).
                 {
                     Thing* p_drv = NET_PERSON(0);
                     const bool drv_driving = p_drv && p_drv->Genus.Person
@@ -4547,105 +4550,81 @@ ULONG get_hardware_input(UWORD type)
                     }
                 }
 
-                // L2/R2 no longer map to camera rotation on gamepad — right stick handles camera.
-                // On foot: R2 = alternative PUNCH (shoot/melee), L2 = alternative KICK.
-                // In car: gas/brake handled in apply_button_input_car() via rgbButtons directly.
-                // Keyboard CAM_LEFT/CAM_RIGHT mapping is preserved below.
+                // Punch / Shoot (default R2). Analog L2/R2 bindings evaluate
+                // through weapon_feel_evaluate_fire() for tactile/threshold
+                // sync; digital button bindings read KEYBINDS_gp_held directly
+                // and clear the AK47 reload gate on release.
                 {
                     Thing* p_darci = NET_PERSON(0);
                     bool driving = p_darci && p_darci->Genus.Person && (p_darci->Genus.Person->Flags & FLAG_PERSON_DRIVING);
                     if (!driving) {
-                        // Fire detection (rising-edge vs held-down + thresholds)
-                        // is fully encapsulated in the weapon_feel module. The
-                        // active WeaponFeelProfile drives both the R2/L2 firing
-                        // thresholds and whether auto-fire is allowed, and it's
-                        // the same profile the adaptive-trigger state machine
-                        // consults — so shot and click can't desync.
-                        int32_t current_weapon = SPECIAL_NONE;
-                        bool weapon_drawn = false;
-                        if (p_darci && p_darci->Genus.Person) {
-                            const bool has_pistol_out = (p_darci->Genus.Person->Flags & FLAG_PERSON_GUN_OUT) != 0;
-                            bool has_heavy_out = false;
-                            if (p_darci->Genus.Person->SpecialUse) {
-                                Thing* p_special = TO_THING(p_darci->Genus.Person->SpecialUse);
-                                if (p_special) {
-                                    current_weapon = p_special->Genus.Special->SpecialType;
-                                    has_heavy_out = (current_weapon == SPECIAL_AK47 || current_weapon == SPECIAL_SHOTGUN);
+                        const int shoot_trig = KEYBINDS_gp_trigger_code(GP_FOOT_PUNCH);
+                        if (shoot_trig >= 0) {
+                            // Analog trigger path (L2 / R2): fire detection is
+                            // encapsulated in weapon_feel so shot and DualSense
+                            // adaptive click stay synchronized.
+                            int32_t current_weapon = SPECIAL_NONE;
+                            bool weapon_drawn = false;
+                            if (p_darci && p_darci->Genus.Person) {
+                                const bool has_pistol_out = (p_darci->Genus.Person->Flags & FLAG_PERSON_GUN_OUT) != 0;
+                                bool has_heavy_out = false;
+                                if (p_darci->Genus.Person->SpecialUse) {
+                                    Thing* p_special = TO_THING(p_darci->Genus.Person->SpecialUse);
+                                    if (p_special) {
+                                        current_weapon = p_special->Genus.Special->SpecialType;
+                                        has_heavy_out = (current_weapon == SPECIAL_AK47 || current_weapon == SPECIAL_SHOTGUN);
+                                    }
                                 }
+                                weapon_drawn = has_pistol_out || has_heavy_out;
                             }
-                            // Pistol sits in FLAG_PERSON_GUN_OUT with no Thing*;
-                            // AK47 / shotgun sit in SpecialUse with the flag
-                            // cleared (see set_person_draw_item). Either counts
-                            // as "weapon drawn" for fire detection.
-                            weapon_drawn = has_pistol_out || has_heavy_out;
-                        }
 
-                        // weapon_drawn disambiguates bare-hand punch (no gun)
-                        // from pistol (SpecialUse==null + FLAG_PERSON_GUN_OUT):
-                        // both hit SPECIAL_NONE in the profile registry, so
-                        // the profile alone can't tell them apart. Without
-                        // this flag the act-bit fire path waits for a
-                        // hardware click that never comes (mode=NONE when
-                        // gun isn't drawn), and R2 punch stops working.
-                        // mag_empty: drives reload-press-mode in evaluate_fire —
-                        // AK47 with empty clip behaves like a single-shot
-                        // pistol so the reload PUNCH synchronises with the
-                        // Weapon25 click point (reload_click_end_zone).
-                        // Includes the reload gate to keep the mode stable
-                        // across the reload press (gate stays set until the
-                        // next fire or R2 release).
-                        bool mag_empty = false;
-                        if (p_darci && p_darci->Genus.Person) {
-                            if (p_darci->Genus.Person->SpecialUse) {
-                                Thing* p_su3 = TO_THING(p_darci->Genus.Person->SpecialUse);
-                                if (p_su3 && p_su3->Genus.Special->ammo == 0)
+                            bool mag_empty = false;
+                            if (p_darci && p_darci->Genus.Person) {
+                                if (p_darci->Genus.Person->SpecialUse) {
+                                    Thing* p_su3 = TO_THING(p_darci->Genus.Person->SpecialUse);
+                                    if (p_su3 && p_su3->Genus.Special->ammo == 0)
+                                        mag_empty = true;
+                                } else if ((p_darci->Genus.Person->Flags & FLAG_PERSON_GUN_OUT)
+                                    && p_darci->Genus.Person->Ammo == 0) {
                                     mag_empty = true;
-                            } else if ((p_darci->Genus.Person->Flags & FLAG_PERSON_GUN_OUT)
-                                && p_darci->Genus.Person->Ammo == 0) {
-                                mag_empty = true;
+                                }
+                                if (input_actions_ak47_reload_gate_set())
+                                    mag_empty = true;
                             }
-                            if (input_actions_ak47_reload_gate_set())
-                                mag_empty = true;
+                            WeaponFireDecision fd = weapon_feel_evaluate_fire(
+                                current_weapon, input_trigger_raw(shoot_trig),
+                                0, weapon_drawn, mag_empty);
+                            if (fd.shoot) {
+                                input |= INPUT_MASK_PUNCH;
+                                g_dwLastInputChangeTime = dwCurrentTime;
+                            }
+                        } else {
+                            // Digital button path: direct level read (matching
+                            // KBM Punch/Shoot); clear AK47 reload gate on
+                            // button release so auto-fire resumes on next press.
+                            if (KEYBINDS_gp_held(GP_FOOT_PUNCH)) {
+                                input |= INPUT_MASK_PUNCH;
+                                g_dwLastInputChangeTime = dwCurrentTime;
+                            } else {
+                                input_actions_clear_ak47_reload_gate();
+                            }
                         }
-                        WeaponFireDecision fd = weapon_feel_evaluate_fire(
-                            current_weapon, input_trigger_raw(ACT_FOOT_PUNCH_GTRIG),
-                            input_trigger_raw(ACT_FOOT_TACTICAL_MODE_GTRIG), weapon_drawn, mag_empty);
-                        if (fd.shoot) {
-                            input |= INPUT_MASK_PUNCH;
-                            g_dwLastInputChangeTime = dwCurrentTime;
-                        }
-                        // fd.kick (analog L2 trigger) intentionally NOT applied —
-                        // kick moved from L2 to R1 (digital, see the Triangle/R1
-                        // block above). L2 is the ACTION button on foot now and
-                        // the brake while driving.
                     }
                 }
 
-                // Square / X — USE (the interaction multitool: get-in-or-out of
-                // car, pick up, search, arrest, levers, ...). Fires both on foot
-                // and while driving (the get-out-of-car flow consumes it).
-                // Latch via held || press_pending so quick taps between 20 Hz
-                // physics ticks are never dropped.
-                if (input_btn_held(ACT_FOOT_USE_GBTN) || pad_use_pending) {
+                // Use / Interact (default Square / X): get in/out of car, pick
+                // up, search, arrest, levers, wall hug. Fires both on foot and
+                // while driving (exit vehicle consumes it). Latch via held ||
+                // press_pending so quick taps between 20 Hz ticks are never dropped.
+                if (KEYBINDS_gp_held(GP_FOOT_USE) || pad_use_pending) {
                     input |= INPUT_MASK_ACTION;
                     if (pad_use_pending)
                         g_action_fresh_press = true;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
 
-                // Circle / B — widget-UI CANCEL (back-out of in-game dialogs like
-                // the form_leave_map "Leave area?" prompt). When no widget dialog
-                // is open, INPUT_MASK_CANCEL is ignored.
-                if (input_btn_held(ACT_FOOT_CANCEL_GBTN)) {
-                    input |= INPUT_MASK_CANCEL;
-                    g_dwLastInputChangeTime = dwCurrentTime;
-                }
-
-                // Triangle / Y — STEALTH (hold to crouch). On-foot only behaviour;
-                // while driving Triangle is the car siren (separate act_car map),
-                // and the dispatch ignores STEALTH unless idle/gun, so setting the
-                // bit here is harmless in the car.
-                if (input_btn_held(ACT_FOOT_STEALTH_GBTN)) {
+                // Stealth / Crouch (default Triangle / Y).
+                if (KEYBINDS_gp_held(GP_FOOT_STEALTH)) {
                     input |= INPUT_MASK_STEALTH;
                     g_dwLastInputChangeTime = dwCurrentTime;
                 }
@@ -4716,7 +4695,6 @@ ULONG get_hardware_input(UWORD type)
             g_backwalk_held = false;
             g_zoom_active = false;
             g_pad_sprint_latched = false;
-            input_btn_consume(ACT_FOOT_SPRINT_GBTN);
             g_l2_roll_request = 0;
             g_l2_engage_window_ticks = 0;
 
@@ -4908,7 +4886,6 @@ ULONG get_hardware_input(UWORD type)
                 const bool zoom_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_AIM);
                 process_zoom_and_backwalk(zoom_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
                 g_pad_sprint_latched = false;
-                input_btn_consume(ACT_FOOT_SPRINT_GBTN);
             }
 
             if (input_key_held(ACT_FOOT_INVENTORY_KKEY))
@@ -5072,8 +5049,9 @@ ULONG apply_button_input_first_person(Thing* p_player, Thing* p_person, ULONG in
             // device, so an idle stick on a connected controller doesn't fight
             // keyboard input.
             if (active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE && input_gamepad_connected()) {
-                const SLONG sx = (SLONG)input_stick_x_axis(ACT_FOOT_AIM_LOOK_GAXIS) - 32768;
-                const SLONG sy = (SLONG)input_stick_y_axis(ACT_FOOT_AIM_LOOK_GAXIS) - 32768;
+                const int look_stick = KEYBINDS_gp_look_stick();
+                const SLONG sx = (SLONG)input_stick_x_axis_raw(look_stick) - 32768;
+                const SLONG sy = (SLONG)input_stick_y_axis_raw(look_stick) - 32768;
 
                 if (abs(sy) > STICK_DEAD) {
                     // sy > 0 (stick down) → look UP   (look_pitch += step)
@@ -5567,7 +5545,7 @@ void process_hardware_level_input_for_player(Thing* p_player)
                     KEYBINDS_classic_consume(KB_CLS_JUMP);
                 else
                     KEYBINDS_modern_consume(KB_MOD_CAR_SIREN);
-                input_btn_consume(ACT_CAR_SIREN_GBTN);
+                KEYBINDS_gp_consume(GP_CAR_SIREN);
             }
             {
                 // Main input dispatcher: fight mode vs normal run mode.

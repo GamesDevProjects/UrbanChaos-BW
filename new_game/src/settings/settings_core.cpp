@@ -12,19 +12,23 @@
 #include "engine/graphics/graphics_engine/backend_opengl/postprocess/crt_effect.h"
 #include "engine/graphics/graphics_engine/game_graphics_engine.h"
 #include "engine/graphics/pipeline/aeng.h"
+#include "engine/input/gamepad.h"
 #include "engine/input/input_frame.h"
 #include "engine/io/oc_config.h"
 #include "engine/platform/host.h"
 #include "engine/platform/sdl3_bridge.h"
 #include "feature_flags.h"
 #include "game/game_globals.h"
+#include "game/input_actions_globals.h"
 #include "localization/localization.h"
 #include "ui/hud/panel_globals.h"
 
 #include <algorithm>
+#include <cctype>
 #include <climits>
 #include <cmath>
 #include <cstddef>
+#include <string>
 
 namespace {
 
@@ -65,6 +69,36 @@ bool s_video_cache_loaded = false;
 float s_fov_scale = SETTINGS_FOV_DEFAULT;
 bool s_ultrawide_unlock = false;
 
+// Gamepad config section, keys, and icon_style tokens.
+constexpr const char* CFG_SEC_GAMEPAD = "gamepad";
+constexpr const char* CFG_KEY_GP_VIBRATION = "vibration";
+constexpr const char* CFG_KEY_GP_ADAPTIVE_TRIGGERS = "adaptive_triggers";
+constexpr const char* CFG_KEY_GP_SWAP_STICKS = "swap_sticks";
+constexpr const char* CFG_KEY_GP_ICON_STYLE = "icon_style";
+constexpr const char* GP_ICON_TOKEN_AUTO = "auto";
+constexpr const char* GP_ICON_TOKEN_XBOX = "xbox";
+constexpr const char* GP_ICON_TOKEN_PS = "ps";
+
+// Lazily cached runtime gamepad settings read on hot input/render paths.
+bool s_gamepad_cache_loaded = false;
+bool s_gamepad_vibration = true;
+bool s_adaptive_triggers = true;
+bool s_swap_sticks = false;
+GamepadIconStyle s_gamepad_icon_style = GP_ICON_AUTO;
+
+bool ascii_iequals(const char* a, const char* b)
+{
+    if (!a || !b)
+        return false;
+    while (*a && *b) {
+        if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b)))
+            return false;
+        ++a;
+        ++b;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
 float clamp_float(float v, float lo, float hi)
 {
     if (v < lo)
@@ -82,6 +116,24 @@ void ensure_video_cache_loaded()
     s_fov_scale = OC_CONFIG_get_float("video", "fov_scale",
         SETTINGS_FOV_DEFAULT, SETTINGS_FOV_MIN, SETTINGS_FOV_MAX);
     s_ultrawide_unlock = OC_CONFIG_get_int("video", "ultrawide_unlock", 0) != 0;
+}
+
+void ensure_gamepad_cache_loaded()
+{
+    if (s_gamepad_cache_loaded)
+        return;
+    s_gamepad_cache_loaded = true;
+    s_gamepad_vibration = OC_CONFIG_get_int(CFG_SEC_GAMEPAD, CFG_KEY_GP_VIBRATION, 1) != 0;
+    s_adaptive_triggers = OC_CONFIG_get_int(CFG_SEC_GAMEPAD, CFG_KEY_GP_ADAPTIVE_TRIGGERS, 1) != 0;
+    s_swap_sticks = OC_CONFIG_get_int(CFG_SEC_GAMEPAD, CFG_KEY_GP_SWAP_STICKS, 0) != 0;
+    const std::string style = OC_CONFIG_get_string(CFG_SEC_GAMEPAD, CFG_KEY_GP_ICON_STYLE, GP_ICON_TOKEN_AUTO);
+    if (ascii_iequals(style.c_str(), GP_ICON_TOKEN_XBOX))
+        s_gamepad_icon_style = GP_ICON_XBOX;
+    else if (ascii_iequals(style.c_str(), GP_ICON_TOKEN_PS))
+        s_gamepad_icon_style = GP_ICON_PS;
+    else
+        s_gamepad_icon_style = GP_ICON_AUTO;
+    g_bEngineVibrations = s_gamepad_vibration;
 }
 
 int normalize_fps_cap(int cap)
@@ -129,6 +181,75 @@ bool SETTINGS_get_borderless_live(void)
 #else
     return false;
 #endif
+}
+
+// ---- Public runtime gamepad accessors (settings.h) -------------------------
+
+bool SETTINGS_get_gamepad_vibration(void)
+{
+    ensure_gamepad_cache_loaded();
+    return s_gamepad_vibration;
+}
+
+void SETTINGS_set_gamepad_vibration(bool enabled)
+{
+    ensure_gamepad_cache_loaded();
+    s_gamepad_vibration = enabled;
+    OC_CONFIG_set_bool(CFG_SEC_GAMEPAD, CFG_KEY_GP_VIBRATION, enabled);
+    g_bEngineVibrations = enabled;
+    if (!enabled)
+        gamepad_rumble_stop();
+}
+
+bool SETTINGS_get_adaptive_triggers(void)
+{
+    ensure_gamepad_cache_loaded();
+    return s_adaptive_triggers;
+}
+
+void SETTINGS_set_adaptive_triggers(bool enabled)
+{
+    ensure_gamepad_cache_loaded();
+    s_adaptive_triggers = enabled;
+    OC_CONFIG_set_bool(CFG_SEC_GAMEPAD, CFG_KEY_GP_ADAPTIVE_TRIGGERS, enabled);
+    if (!enabled)
+        gamepad_triggers_off();
+}
+
+bool SETTINGS_get_swap_sticks(void)
+{
+    ensure_gamepad_cache_loaded();
+    return s_swap_sticks;
+}
+
+void SETTINGS_set_swap_sticks(bool swap)
+{
+    ensure_gamepad_cache_loaded();
+    s_swap_sticks = swap;
+    OC_CONFIG_set_bool(CFG_SEC_GAMEPAD, CFG_KEY_GP_SWAP_STICKS, swap);
+}
+
+GamepadIconStyle SETTINGS_get_gamepad_icon_style(void)
+{
+    ensure_gamepad_cache_loaded();
+    return s_gamepad_icon_style;
+}
+
+void SETTINGS_set_gamepad_icon_style(GamepadIconStyle style)
+{
+    ensure_gamepad_cache_loaded();
+    const char* token = GP_ICON_TOKEN_AUTO;
+    if (style == GP_ICON_XBOX) {
+        s_gamepad_icon_style = GP_ICON_XBOX;
+        token = GP_ICON_TOKEN_XBOX;
+    } else if (style == GP_ICON_PS) {
+        s_gamepad_icon_style = GP_ICON_PS;
+        token = GP_ICON_TOKEN_PS;
+    } else {
+        s_gamepad_icon_style = GP_ICON_AUTO;
+        token = GP_ICON_TOKEN_AUTO;
+    }
+    OC_CONFIG_set_string(CFG_SEC_GAMEPAD, CFG_KEY_GP_ICON_STYLE, token);
 }
 
 // ---- Helpers ---------------------------------------------------------------

@@ -5,7 +5,7 @@
 #include "engine/io/oc_config.h"
 #include "engine/io/env.h" // INI_get_string (for config.ini migration)
 #include "engine/io/user_data.h" // user data folder (config lives there)
-#include "keybinds/keybinds.h" // default Modern/Classic keybind tables (single source of truth)
+#include "keybinds/keybinds.h" // default KBM & Gamepad keybind tables (single source of truth)
 
 #include <nlohmann/json.hpp>
 #include <filesystem>
@@ -75,7 +75,11 @@ static void build_defaults_and_migrate(const char* ini_path)
         // menu = menu-navigation virtual-direction threshold (was raw 4096;
         // raised to 0.25 so controller drift doesn't auto-scroll menus).
         // camera_orbit_*: same camera-rotation knobs as [mouse], for the stick.
-        { "gamepad", { { "gameplay_stick_deadzone", 0.25 }, { "menu_stick_deadzone", 0.25 }, { "camera_orbit_sensitivity", 0.4 }, { "camera_orbit_invert_y", false } } },
+        // vibration: master toggle for impact shock & weapon haptic rumble.
+        // adaptive_triggers: DualSense adaptive trigger effects & click-zone fire.
+        // swap_sticks: swap Left/Right stick movement vs camera/aim roles.
+        // icon_style: "auto" | "xbox" | "ps" glyph atlas override for UI prompts.
+        { "gamepad", { { "gameplay_stick_deadzone", 0.25 }, { "menu_stick_deadzone", 0.25 }, { "camera_orbit_sensitivity", 0.4 }, { "camera_orbit_invert_y", false }, { "vibration", true }, { "adaptive_triggers", true }, { "swap_sticks", false }, { "icon_style", "auto" } } },
         // Texture source priority: when a level's bundled .txc clump is open, may
         // a loose .tga of the same page on disk override it?
         // for_levels: level content (world / characters / props) — what custom
@@ -87,8 +91,9 @@ static void build_defaults_and_migrate(const char* ini_path)
         { "textures", { { "tga_overrides_clump_for_levels", true }, { "tga_overrides_clump_for_engine_assets", false } } }
     };
 
-    // Control scheme and default KBM bindings (populated from keybinds_core.cpp
-    // so defaults have a single source of truth).
+    // Control scheme and default KBM + Gamepad bindings & weapon groups
+    // (populated from keybinds_core.cpp / keybinds_gamepad.cpp so defaults
+    // have a single source of truth).
     g_config["controls"] = { { "scheme", "modern" } };
     {
         json modern_binds = json::object();
@@ -104,6 +109,28 @@ static void build_defaults_and_migrate(const char* ini_path)
             classic_binds[KEYBINDS_classic_info(act).config_key] = KEYBINDS_bind_to_token(KEYBINDS_get_classic_default(act));
         }
         g_config["keybinds_classic"] = std::move(classic_binds);
+
+        json gp_binds = json::object();
+        for (int i = 0; i < GP_ACT_COUNT; ++i) {
+            const GamepadAction act = static_cast<GamepadAction>(i);
+            gp_binds[KEYBINDS_gp_info(act).config_key] = KEYBINDS_gp_bind_to_token(KEYBINDS_gp_get_default(act));
+        }
+        g_config["keybinds_gamepad"] = std::move(gp_binds);
+
+        json gp_groups = json::object();
+        for (int g = 0; g < GP_WEAPON_GROUP_COUNT; ++g) {
+            const uint16_t mask = KEYBINDS_gp_group_get_default_mask(g);
+            json items = json::array();
+            for (int w = 0; w < GP_WITEM_COUNT; ++w) {
+                const GamepadWeaponItem item = static_cast<GamepadWeaponItem>(w);
+                if ((mask & static_cast<uint16_t>(1u << w)) != 0)
+                    items.push_back(KEYBINDS_gp_weapon_item_info(item).token);
+            }
+            const char* group_key = KEYBINDS_gp_group_config_key(g);
+            if (group_key)
+                gp_groups[group_key] = std::move(items);
+        }
+        g_config["gamepad_weapon_groups"] = std::move(gp_groups);
     }
 
     // --- config.ini auto-import: TEMPORARILY DISABLED ---------------------
@@ -199,6 +226,9 @@ static const ConfigBoolField k_bool_fields[] = {
     { "movie", "play_movie" },
     { "mouse", "camera_orbit_invert_y" },
     { "gamepad", "camera_orbit_invert_y" },
+    { "gamepad", "vibration" },
+    { "gamepad", "adaptive_triggers" },
+    { "gamepad", "swap_sticks" },
     { "textures", "tga_overrides_clump_for_levels" },
     { "textures", "tga_overrides_clump_for_engine_assets" },
 };
@@ -342,6 +372,29 @@ std::string OC_CONFIG_get_string(const char* section, const char* key, const cha
     return def;
 }
 
+bool OC_CONFIG_get_string_list(const char* section, const char* key, std::vector<std::string>& out)
+{
+    if (!section || !key || !g_config.is_object())
+        return false;
+    std::string sec = to_lower(section);
+    auto it = g_config.find(sec);
+    if (it == g_config.end() || !it->is_object())
+        return false;
+    auto jt = it->find(key);
+    if (jt == it->end() || !jt->is_array())
+        return false;
+
+    std::vector<std::string> parsed;
+    parsed.reserve(jt->size());
+    for (const auto& elem : *jt) {
+        if (!elem.is_string())
+            return false;
+        parsed.push_back(elem.get<std::string>());
+    }
+    out = std::move(parsed);
+    return true;
+}
+
 void OC_CONFIG_set_bool(const char* section, const char* key, bool value)
 {
     std::string sec = to_lower(section);
@@ -385,6 +438,22 @@ void OC_CONFIG_set_string(const char* section, const char* key, const char* valu
     if (!g_config.contains(sec) || !g_config[sec].is_object())
         g_config[sec] = json::object();
     g_config[sec][key] = value;
+    config_save();
+}
+
+void OC_CONFIG_set_string_list(const char* section, const char* key, const std::vector<std::string>& values)
+{
+    if (!section || !key)
+        return;
+    std::string sec = to_lower(section);
+    if (!g_config.is_object())
+        g_config = json::object();
+    if (!g_config.contains(sec) || !g_config[sec].is_object())
+        g_config[sec] = json::object();
+    json arr = json::array();
+    for (const auto& s : values)
+        arr.push_back(s);
+    g_config[sec][key] = std::move(arr);
     config_save();
 }
 

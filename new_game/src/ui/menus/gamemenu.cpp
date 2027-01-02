@@ -64,7 +64,8 @@ void GAMEMENU_initialise(SLONG menu)
     // continues to read the player's current input and the character
     // animates out of its current motion (run / jump / fall) naturally
     // instead of snapping to a freeze. Without this open-side drain a
-    // gameplay press_pending (e.g. Cross for jump, Triangle for siren,
+    // gameplay press_pending (e.g. Cross/A for jump, Circle/B for
+    // ACT_MENU_CANCEL_GBTN / weapon group or a rebound GP_CAR_SIREN,
     // F5/F6/F7/END/DEL/PGDN for camera mode) would carry through to the
     // menu and mis-fire Resume / Cancel on the first menu-active frame.
     if (entering_menu) {
@@ -215,22 +216,24 @@ SLONG GAMEMENU_process()
 
     // Pause-toggle channel: combined read of three sources — keyboard ESC
     // (event hook sets press_pending), gamepad Start (always active, opens
-    // menu from gameplay), and gamepad Triangle (only while a menu is open
-    // — back / cancel). The Triangle source is gated so gameplay-time
-    // Triangle presses (menu cancel + car siren) don't trigger a spurious
-    // open-pause when no menu is up.
+    // menu from gameplay), and gamepad Circle/B (ACT_MENU_CANCEL_GBTN, only
+    // while a menu is open — back / cancel). The Circle/B source is gated
+    // on menu_open so gameplay-time Circle/B presses never trigger a
+    // spurious open-pause when no menu is up.
     //
-    // Triangle consume drains its press_pending so the press doesn't leak
-    // into car siren toggle (which reads input_btn_press_pending(ACT_CAR_SIREN_GBTN)) when
-    // the menu closes — physics doesn't run during pause, so the car-siren
-    // consumer can't drain the pending itself, and a stale flag would fire
-    // on the first tick after resume.
+    // Consuming ACT_MENU_CANCEL_GBTN clears its press_pending immediately
+    // on back/cancel; broader pause open/close leak protection for any
+    // rebindable GP_CAR_SIREN (and all other sticky/held inputs) is already
+    // enforced centrally by GAMEMENU_initialise() via
+    // input_drain_all_press_pending() on pause open (plus the slowdown→0
+    // ramp drain below) and input_consume_all_held_until_released() on
+    // pause close.
     //
     // can_react gates all three sources while the slowdown ramp is in
     // flight (menu open but not yet fully paused). During the ramp the
     // gameplay tick is still running with a scaled TICK_RATIO and the
     // character is finishing its current motion — accepting Start /
-    // Triangle / ESC mid-ramp would cancel the menu (or re-toggle it)
+    // Circle/B / ESC mid-ramp would cancel the menu (or re-toggle it)
     // before the player has had a chance to see what they opened, and
     // would also snap the character out of its in-progress decel. When
     // menu is closed (NONE), can_react is true so Start/ESC always
@@ -328,11 +331,14 @@ SLONG GAMEMENU_process()
         // a non-zero value) — that's the frame the menu transitions from
         // "fading in while gameplay decelerates" to "fully active and
         // reading input". Drain press_pending here so any press the
-        // player made DURING the ramp (Cross for jump, Triangle for
-        // siren, etc.) doesn't surface to the menu's first reactive
-        // frame and mis-fire Resume / Cancel. The open-side drain in
-        // GAMEMENU_initialise covers pre-pause presses; this covers
-        // ramp-time presses that landed after the open-side drain.
+        // player made DURING the ramp (Cross/A for jump, Circle/B for
+        // ACT_MENU_CANCEL_GBTN or a rebound GP_CAR_SIREN, etc.) doesn't
+        // surface to the menu's first reactive frame and mis-fire
+        // Resume / Cancel. The open-side drain in GAMEMENU_initialise()
+        // covers pre-pause presses (and its close-side
+        // input_consume_all_held_until_released() covers pause-time
+        // presses on resume); this covers ramp-time presses that landed
+        // after the open-side drain.
         {
             static SLONG s_prev_slowdown = -1;
             if (s_prev_slowdown != 0 && GAMEMENU_slowdown == 0) {

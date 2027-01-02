@@ -105,14 +105,36 @@ Mouse camera-look settings.
 
 ## gamepad
 
-Gamepad stick settings.
+Gamepad stick, haptic, and prompt icon settings. All keys are adjustable live in **Settings → Controls**.
 
-| Key | Type | Default | What it does |
-|-----|------|---------|--------------|
-| `gameplay_stick_deadzone` | float (0–1) | `0.25` | Movement / aim stick deadzone, as a fraction of full deflection. |
-| `menu_stick_deadzone` | float (0–1) | `0.25` | Menu-navigation stick threshold (stops controller drift from auto-scrolling menus). |
-| `camera_orbit_sensitivity` | float (0–1) | `0.4` | Gamepad camera-rotation speed. |
-| `camera_orbit_invert_y` | bool | `false` | Invert vertical gamepad-look. |
+| Key | Type | Default | What it does | In menu? |
+|-----|------|---------|--------------|----------|
+| `gameplay_stick_deadzone` | float (0–1) | `0.25` | Movement / aim stick deadzone, as a fraction of full deflection. | Yes (Settings → Controls) |
+| `menu_stick_deadzone` | float (0–1) | `0.25` | Menu-navigation stick threshold (stops controller drift from auto-scrolling menus). | Yes (Settings → Controls) |
+| `camera_orbit_sensitivity` | float (0–1) | `0.4` | Gamepad camera-rotation speed. | Yes (Settings → Controls) |
+| `camera_orbit_invert_y` | bool | `false` | Invert vertical gamepad-look. | Yes (Settings → Controls) |
+| `vibration` | bool | `true` | Enable or disable controller vibration for impacts, explosions, and weapon haptics (Xbox and DualSense). | Yes (Settings → Controls) |
+| `adaptive_triggers` | bool | `true` | Enable or disable DualSense adaptive trigger resistance, click, and recoil effects for weapons (vehicle triggers stay free). Falls back to plain analog thresholds when `false`. | Yes (Settings → Controls) |
+| `swap_sticks` | bool | `false` | Swap Left and Right analog sticks for movement, driving, camera orbit, and aiming. | Yes (Settings → Controls) |
+| `icon_style` | string | `"auto"` | Controller glyph style shown in UI prompts: `"auto"` (detect DualSense vs Xbox), `"xbox"`, or `"ps"`. | Yes (Settings → Controls) |
+
+## keybinds_gamepad
+
+Modern gamepad button bindings for 18 gameplay actions (14 On-Foot `foot_*` + 4 In-Vehicle `car_*`), editable live in **Settings → Controls → Gamepad Bindings...**. Each value is a canonical `GBTN_*` button token (`GBTN_SOUTH`, `GBTN_EAST`, `GBTN_WEST`, `GBTN_NORTH`, `GBTN_L1`, `GBTN_R1`, `GBTN_L2`, `GBTN_R2`, `GBTN_L3`, `GBTN_R3`, `GBTN_DPAD_UP`, `GBTN_DPAD_DOWN`, `GBTN_DPAD_LEFT`, `GBTN_DPAD_RIGHT`; aliases `GBTN_L2_DIGITAL` / `GBTN_R2_DIGITAL` are also accepted) or `"NONE"` (unbound). Reserved buttons (`GBTN_SELECT`, `GBTN_GUIDE`, `GBTN_START`) and unknown tokens fall back to their defaults with a warning in `stderr`. See [docs/topics/controls_and_keybinds.md](docs/topics/controls_and_keybinds.md) for the full 18-action table.
+
+## gamepad_weapon_groups
+
+Five customizable gamepad weapon groups (`group_1` through `group_5`), editable live in **Settings → Controls → Gamepad Bindings... → Edit Weapon Groups...**. Each key is a JSON array of canonical item tokens from `"fists"`, `"pistol"`, `"m16"`, `"shotgun"`, `"grenade"`, `"bat"`, `"knife"`, `"explosives"`, and `"wire_cutter"` (cycled in that canonical order):
+
+| Key | Default | Default gamepad button |
+|-----|---------|------------------------|
+| `group_1` | `["fists", "bat", "knife"]` | `B` / `Circle` (`GBTN_EAST`) |
+| `group_2` | `["pistol"]` | `D-Pad Up` (`GBTN_DPAD_UP`) |
+| `group_3` | `["m16"]` | `D-Pad Left` (`GBTN_DPAD_LEFT`) |
+| `group_4` | `["shotgun"]` | `D-Pad Right` (`GBTN_DPAD_RIGHT`) |
+| `group_5` | `["grenade", "explosives", "wire_cutter"]` | `D-Pad Down` (`GBTN_DPAD_DOWN`) |
+
+An intentionally empty array (`[]`) disables that group; unknown tokens log a warning to `stderr` and are ignored. See [docs/topics/controls_and_keybinds.md](docs/topics/controls_and_keybinds.md) for cycling and 0-ammo skip behavior.
 
 ## textures
 

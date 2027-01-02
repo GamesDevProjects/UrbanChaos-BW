@@ -12,7 +12,10 @@
 #include "engine/platform/sdl3_bridge.h"
 #include "engine/platform/ds_bridge.h"
 #include "engine/io/user_data.h" // USERDATA_resolve_write (debug log path)
+#include "game/action_map/input_codes.h" // GTRIG_L2, GTRIG_R2
 #include "game/input_actions_globals.h"
+#include "keybinds/keybinds.h" // KEYBINDS_gp_trigger_code, GP_FOOT_PUNCH
+#include "settings/settings.h" // SETTINGS_get_gamepad_vibration, SETTINGS_get_adaptive_triggers
 #include <cstring>
 
 // Sony vendor/product IDs for DualSense detection (SDL3 path).
@@ -55,6 +58,9 @@ static constexpr int STICK_RAW_CENTER = 32768;
 // uc_orig: psx_motor[2] (fallen/psxlib/Source/GDisplay.cpp)
 static int s_motor_fast = 0; // small motor: 0 or 1 (decays >>= 1)
 static int s_motor_slow = 0; // large motor: 0-255 (decays * 7 >> 3)
+static bool s_rumble_was_active = false;
+static uint8_t s_last_vib_l = 0;
+static uint8_t s_last_vib_r = 0;
 
 // Frame time tracking for ds_bridge (needs delta_time in seconds).
 static float s_last_poll_delta = 1.0f / 30.0f; // assume 30fps initially
@@ -123,6 +129,9 @@ void gamepad_init()
     }
 
     weapon_feel_init();
+
+    // Keep legacy g_bEngineVibrations synced with the persistent gamepad vibration setting.
+    g_bEngineVibrations = SETTINGS_get_gamepad_vibration();
 
     debug_log_backend("init");
 }
@@ -612,7 +621,7 @@ void gamepad_rumble(uint16_t low_freq, uint16_t high_freq, uint32_t duration_ms)
 
 void gamepad_set_shock(int fast, int slow)
 {
-    if (!g_bEngineVibrations)
+    if (!SETTINGS_get_gamepad_vibration() || !g_bEngineVibrations)
         return;
     if (slow > 255)
         slow = 255;
@@ -625,17 +634,27 @@ void gamepad_set_shock(int fast, int slow)
 
 void gamepad_rumble_tick()
 {
-    static bool s_was_active = false;
+    if (!SETTINGS_get_gamepad_vibration() || !g_bEngineVibrations) {
+        if (s_rumble_was_active || s_motor_fast || s_motor_slow) {
+            gamepad_rumble_stop();
+        } else {
+            // Drain any pending weapon haptic envelope started while vibration is disabled.
+            weapon_feel_stop_haptic();
+        }
+        return;
+    }
 
-    // Envelope-based weapon haptic (DualSense-only). Runs independently of
+    // Envelope-based weapon haptic (DualSense + Xbox). Runs independently of
     // the PS1-style shock motors and is max-merged into the slow motor.
     bool haptic_active = false;
     uint8_t haptic_slow = weapon_feel_tick_haptic(&haptic_active);
 
     if (!s_motor_fast && !s_motor_slow && !haptic_active) {
         // Motors at zero — send one final stop command to DualSense (no auto-timeout).
-        if (s_was_active) {
-            s_was_active = false;
+        if (s_rumble_was_active) {
+            s_rumble_was_active = false;
+            s_last_vib_l = 0;
+            s_last_vib_r = 0;
             if (s_is_dualsense && ds_is_connected()) {
                 ds_set_vibration(0, 0);
                 ds_update_output();
@@ -644,7 +663,7 @@ void gamepad_rumble_tick()
         return;
     }
 
-    s_was_active = true;
+    s_rumble_was_active = true;
 
     bool has_gamepad = s_is_dualsense ? ds_is_connected() : (s_gamepad != nullptr);
     if (!has_gamepad || active_input_device == INPUT_DEVICE_KEYBOARD_MOUSE) {
@@ -661,7 +680,6 @@ void gamepad_rumble_tick()
         uint8_t vib_left = static_cast<uint8_t>(out_slow);
         uint8_t vib_right = s_motor_fast ? 255 : 0;
         // Only send HID write when vibration values actually changed.
-        static uint8_t s_last_vib_l = 0, s_last_vib_r = 0;
         if (vib_left != s_last_vib_l || vib_right != s_last_vib_r) {
             s_last_vib_l = vib_left;
             s_last_vib_r = vib_right;
@@ -694,6 +712,9 @@ void gamepad_rumble_stop()
 {
     s_motor_fast = 0;
     s_motor_slow = 0;
+    s_rumble_was_active = false;
+    s_last_vib_l = 0;
+    s_last_vib_r = 0;
     weapon_feel_stop_haptic();
 
     if (s_is_dualsense && ds_is_connected()) {
@@ -801,13 +822,20 @@ bool gamepad_get_left_trigger_effect_active() { return s_left_trigger_effect_act
 // Adaptive triggers (DualSense only)
 // ---------------------------------------------------------------------------
 
-// Track current mode to avoid spamming HID output every frame.
+// DualSense adaptive trigger hand indices (see ds_bridge.h: 0=L2, 1=R2).
+static constexpr uint8_t DS_TRIGGER_HAND_LEFT = 0;
+static constexpr uint8_t DS_TRIGGER_HAND_RIGHT = 1;
+static constexpr uint8_t DS_TRIGGER_HAND_NONE = 255;
+
+// Track current mode and active shooting hand to avoid spamming HID output
+// every frame and to turn off the old hand cleanly when rebinding R2 <-> L2.
 enum TriggerMode {
     TRIGGER_MODE_NONE, // triggers free (no effect)
-    TRIGGER_MODE_AIM_GUN, // weapon click on R2 (shooting)
+    TRIGGER_MODE_AIM_GUN, // weapon click on bound shooting trigger (R2 or L2)
     TRIGGER_MODE_CAR, // machine feel (R2=gas, L2=brake)
 };
 static TriggerMode s_trigger_mode = TRIGGER_MODE_NONE;
+static uint8_t s_last_hand = DS_TRIGGER_HAND_NONE;
 
 // Per-weapon adaptive trigger params for the currently active AIM_GUN
 // profile. Looked up from the weapon_feel profile at apply time so
@@ -831,40 +859,46 @@ static uint8_t s_aim_gun_amp_b = 0;
 static uint8_t s_aim_gun_frequency = 0;
 static uint8_t s_aim_gun_period = 0;
 
-static void apply_trigger_mode(TriggerMode mode)
+static void apply_trigger_mode(TriggerMode mode, uint8_t hand)
 {
     if (!s_is_dualsense || !ds_is_connected())
         return;
 
     switch (mode) {
     case TRIGGER_MODE_NONE:
-        ds_trigger_off(2); // both hands
+        ds_trigger_off(DS_TRIGGER_HAND_LEFT);
+        ds_trigger_off(DS_TRIGGER_HAND_RIGHT);
         break;
 
     case TRIGGER_MODE_AIM_GUN:
-        // Dispatch on the weapon's configured effect. L2 always free in
-        // aim mode — only the shooting trigger gets a resistive effect.
+        if (hand != DS_TRIGGER_HAND_LEFT && hand != DS_TRIGGER_HAND_RIGHT) {
+            ds_trigger_off(DS_TRIGGER_HAND_LEFT);
+            ds_trigger_off(DS_TRIGGER_HAND_RIGHT);
+            break;
+        }
+        // Dispatch on the weapon's configured effect onto the active shooting
+        // trigger hand (R2 = 1, L2 = 0); the opposite trigger stays free.
         switch (s_aim_gun_effect) {
         case TriggerEffectType::Weapon:
-            ds_trigger_weapon(s_aim_gun_start_zone, s_aim_gun_end_zone, s_aim_gun_strength, 0, 1);
+            ds_trigger_weapon(s_aim_gun_start_zone, s_aim_gun_end_zone, s_aim_gun_strength, 0, hand);
             break;
         case TriggerEffectType::Machine:
             ds_trigger_machine_full(s_aim_gun_start_zone, s_aim_gun_end_zone,
                 s_aim_gun_amp_a, s_aim_gun_amp_b,
-                s_aim_gun_frequency, s_aim_gun_period, 1);
+                s_aim_gun_frequency, s_aim_gun_period, hand);
             break;
         case TriggerEffectType::Vibration:
             // Vibration override: used for the post-shot recoil burst.
             // `start_zone` carries the vibration position (0..9),
             // `strength` carries the amplitude (0..8), `amp_a` carries
             // the frequency (1..255 Hz). Other fields unused.
-            ds_trigger_vibration(s_aim_gun_start_zone, s_aim_gun_strength, s_aim_gun_amp_a, 1);
+            ds_trigger_vibration(s_aim_gun_start_zone, s_aim_gun_strength, s_aim_gun_amp_a, hand);
             break;
         case TriggerEffectType::None:
-            ds_trigger_off(1);
+            ds_trigger_off(hand);
             break;
         }
-        ds_trigger_off(0);
+        ds_trigger_off(static_cast<uint8_t>(hand ^ 1));
         break;
 
     case TRIGGER_MODE_CAR:
@@ -874,8 +908,8 @@ static void apply_trigger_mode(TriggerMode mode)
         // feedback was that the constant tension on L2 felt unpleasant
         // during long driving missions, so the effect was removed.
         // Re-enable here if a "brake feel" config toggle is added later.
-        ds_trigger_off(1); // R2 gas: free
-        ds_trigger_off(0); // L2 brake: free (was: ds_trigger_resistance(20, 200, 0))
+        ds_trigger_off(DS_TRIGGER_HAND_RIGHT); // R2 gas: free
+        ds_trigger_off(DS_TRIGGER_HAND_LEFT); // L2 brake: free (was: ds_trigger_resistance(20, 200, 0))
         break;
     }
 
@@ -886,11 +920,20 @@ void gamepad_triggers_update(bool in_car, bool weapon_ready, int32_t current_wea
 {
     if (!s_is_dualsense || !ds_is_connected())
         return;
-    if (active_input_device != INPUT_DEVICE_DUALSENSE) {
-        // Not actively using DualSense — clear triggers if they were on.
-        if (s_trigger_mode != TRIGGER_MODE_NONE) {
+
+    const bool enabled = SETTINGS_get_adaptive_triggers();
+    const int shoot_trig = KEYBINDS_gp_trigger_code(GP_FOOT_PUNCH);
+    const uint8_t hand = (shoot_trig == GTRIG_R2)
+        ? DS_TRIGGER_HAND_RIGHT
+        : ((shoot_trig == GTRIG_L2) ? DS_TRIGGER_HAND_LEFT : DS_TRIGGER_HAND_NONE);
+
+    if (active_input_device != INPUT_DEVICE_DUALSENSE || !enabled || hand == DS_TRIGGER_HAND_NONE) {
+        // Not actively using DualSense, adaptive triggers disabled, or shoot
+        // bound to a digital button — turn both triggers off if active.
+        if (s_trigger_mode != TRIGGER_MODE_NONE || s_last_hand != DS_TRIGGER_HAND_NONE) {
             s_trigger_mode = TRIGGER_MODE_NONE;
-            apply_trigger_mode(TRIGGER_MODE_NONE);
+            s_last_hand = DS_TRIGGER_HAND_NONE;
+            apply_trigger_mode(TRIGGER_MODE_NONE, DS_TRIGGER_HAND_NONE);
         }
         return;
     }
@@ -985,9 +1028,16 @@ void gamepad_triggers_update(bool in_car, bool weapon_ready, int32_t current_wea
     static uint8_t s_last_amp_a = 0, s_last_amp_b = 0, s_last_freq = 0, s_last_period = 0;
     const bool params_changed = s_last_effect != s_aim_gun_effect || s_last_start != s_aim_gun_start_zone || s_last_end != s_aim_gun_end_zone || s_last_strength != s_aim_gun_strength || s_last_amp_a != s_aim_gun_amp_a || s_last_amp_b != s_aim_gun_amp_b || s_last_freq != s_aim_gun_frequency || s_last_period != s_aim_gun_period;
 
-    if (desired != s_trigger_mode || (desired == TRIGGER_MODE_AIM_GUN && params_changed)) {
+    const bool hand_changed = (hand != s_last_hand);
+
+    if (desired != s_trigger_mode || (desired == TRIGGER_MODE_AIM_GUN && (params_changed || hand_changed))) {
+        if ((s_last_hand == DS_TRIGGER_HAND_LEFT || s_last_hand == DS_TRIGGER_HAND_RIGHT)
+            && desired == TRIGGER_MODE_AIM_GUN && hand != s_last_hand) {
+            ds_trigger_off(s_last_hand);
+        }
         s_trigger_mode = desired;
-        apply_trigger_mode(desired);
+        s_last_hand = (desired == TRIGGER_MODE_AIM_GUN) ? hand : DS_TRIGGER_HAND_NONE;
+        apply_trigger_mode(desired, hand);
         s_last_effect = s_aim_gun_effect;
         s_last_start = s_aim_gun_start_zone;
         s_last_end = s_aim_gun_end_zone;
@@ -1001,18 +1051,20 @@ void gamepad_triggers_update(bool in_car, bool weapon_ready, int32_t current_wea
 
 void gamepad_triggers_off()
 {
-    if (s_trigger_mode == TRIGGER_MODE_NONE)
+    if (s_trigger_mode == TRIGGER_MODE_NONE && s_last_hand == DS_TRIGGER_HAND_NONE)
         return;
     s_trigger_mode = TRIGGER_MODE_NONE;
-    apply_trigger_mode(TRIGGER_MODE_NONE);
+    s_last_hand = DS_TRIGGER_HAND_NONE;
+    apply_trigger_mode(TRIGGER_MODE_NONE, DS_TRIGGER_HAND_NONE);
 }
 
 void gamepad_triggers_lockout(int /*reserved*/)
 {
-    if (s_trigger_mode == TRIGGER_MODE_NONE)
+    if (s_trigger_mode == TRIGGER_MODE_NONE && s_last_hand == DS_TRIGGER_HAND_NONE)
         return;
     s_trigger_mode = TRIGGER_MODE_NONE;
-    apply_trigger_mode(TRIGGER_MODE_NONE);
+    s_last_hand = DS_TRIGGER_HAND_NONE;
+    apply_trigger_mode(TRIGGER_MODE_NONE, DS_TRIGGER_HAND_NONE);
 }
 
 InputDeviceType gamepad_get_device_type()

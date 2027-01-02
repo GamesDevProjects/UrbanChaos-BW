@@ -1,12 +1,22 @@
 #pragma once
 
-// Unified Keyboard & Mouse (KBM) Keybinding Module.
+// Unified Keyboard & Mouse (KBM) and Gamepad Keybinding Module.
 //
-// Owns both Modern (25 rebindable actions: 19 On-Foot + 6 decoupled In-Vehicle)
-// and Classic 1999 PC (16 keyboard-only actions: 10 Core + 6 Camera) control
-// schemes, JSON persistence in OpenChaos.config.json (controls.scheme,
-// keybinds_modern, keybinds_classic), context-scoped conflict swapping, compact
-// FONT2D-safe display names, and unified input_frame runtime queries.
+// Owns:
+//   - KBM Modern (24 rebindable actions: 18 On-Foot + 6 decoupled In-Vehicle)
+//     and Classic 1999 PC (16 keyboard-only actions: 10 Core + 6 Camera)
+//     control schemes (keybinds_core.cpp),
+//   - Modern Gamepad bindings (18 rebindable actions: 14 On-Foot including
+//     5 customizable weapon groups + 4 In-Vehicle) and 5 weapon groups
+//     (keybinds_gamepad.cpp),
+//   - JSON persistence in OpenChaos.config.json (controls.scheme,
+//     keybinds_modern, keybinds_classic, keybinds_gamepad,
+//     gamepad_weapon_groups), context-scoped conflict swapping, compact
+//     FONT2D-safe display names, glyph token lookups, and unified input_frame
+//     runtime queries.
+
+#include <cstdint>
+#include <string>
 
 // ---------------------------------------------------------------------------
 // Core types
@@ -110,6 +120,8 @@ enum KeybindContext {
     KEYBIND_CTX_MODERN_FOOT = 0,
     KEYBIND_CTX_MODERN_CAR = 1,
     KEYBIND_CTX_CLASSIC = 2,
+    KEYBIND_CTX_GP_FOOT = 3,
+    KEYBIND_CTX_GP_CAR = 4,
 };
 
 enum KeybindSection {
@@ -124,10 +136,6 @@ struct KeybindActionInfo {
     const char* config_key;
     KeybindContext context;
     KeybindSection section;
-    const char* glyph_xbox_primary; // input_prompt_map id (e.g. "xb_a"), or nullptr
-    const char* glyph_xbox_secondary; // second glyph for 2-icon chords (Grenade), or nullptr
-    const char* glyph_ps_primary; // input_prompt_map id (e.g. "ps_cross"), or nullptr
-    const char* glyph_ps_secondary; // second glyph for 2-icon chords (Grenade), or nullptr
 };
 
 // ---------------------------------------------------------------------------
@@ -225,3 +233,174 @@ const char* KEYBINDS_modern_hint(ModernAction action);
 const char* KEYBINDS_classic_label(ClassicAction action);
 const char* KEYBINDS_classic_hint(ClassicAction action);
 const char* KEYBINDS_section_label(KeybindSection section);
+
+// Live gamepad glyph token for the read-only Gamepad column in KBM Key
+// Bindings (honors current gamepad bindings, weapon groups, Swap Sticks, and
+// active Xbox/PlayStation icon style). Returns "" when no bound gamepad
+// control maps to the action.
+const char* KEYBINDS_modern_gp_glyph_token(ModernAction action);
+const char* KEYBINDS_classic_gp_glyph_token(ClassicAction action);
+
+// ---------------------------------------------------------------------------
+// Gamepad keybinds, 5 custom weapon groups & stick role helpers
+// (implemented in keybinds_gamepad.cpp)
+// ---------------------------------------------------------------------------
+
+enum GamepadAction {
+    // On-Foot (14: 8 core + 6 weapon) — conflict context KEYBIND_CTX_GP_FOOT
+    GP_FOOT_JUMP = 0,
+    GP_FOOT_SPRINT,
+    GP_FOOT_STEALTH,
+    GP_FOOT_USE,
+    GP_FOOT_TACTICAL,
+    GP_FOOT_AIM,
+    GP_FOOT_PUNCH,
+    GP_FOOT_KICK,
+    GP_FOOT_WEAPON_NEXT,
+    GP_FOOT_WEAPON_GROUP_1,
+    GP_FOOT_WEAPON_GROUP_2,
+    GP_FOOT_WEAPON_GROUP_3,
+    GP_FOOT_WEAPON_GROUP_4,
+    GP_FOOT_WEAPON_GROUP_5,
+
+    // In-Vehicle (4) — conflict context KEYBIND_CTX_GP_CAR (independent from On-Foot)
+    GP_CAR_ACCEL,
+    GP_CAR_REVERSE,
+    GP_CAR_BRAKE,
+    GP_CAR_SIREN,
+
+    GP_ACT_COUNT
+};
+
+enum GamepadBindKind {
+    GP_BIND_NONE = 0,
+    GP_BIND_BTN = 1, // code = GBTN_* (0..16); -1 when GP_BIND_NONE
+};
+
+struct GamepadBind {
+    using Kind = GamepadBindKind;
+    using enum GamepadBindKind;
+
+    Kind kind;
+    int code;
+};
+
+inline bool operator==(const GamepadBind& a, const GamepadBind& b)
+{
+    if (a.kind != b.kind)
+        return false;
+    if (a.kind == GP_BIND_NONE)
+        return true;
+    return a.code == b.code;
+}
+
+inline bool operator!=(const GamepadBind& a, const GamepadBind& b)
+{
+    return !(a == b);
+}
+
+inline GamepadBind KEYBINDS_gp_make_none() { return { GP_BIND_NONE, -1 }; }
+inline GamepadBind KEYBINDS_gp_make_btn(int gbtn) { return { GP_BIND_BTN, gbtn }; }
+
+struct GamepadActionInfo {
+    GamepadAction action;
+    KeybindContext context;
+    const char* section_label;
+    const char* config_key;
+    const char* label;
+    const char* hint;
+    GamepadBind default_bind;
+};
+
+// Number of customizable gamepad weapon groups (GP_FOOT_WEAPON_GROUP_1..5).
+constexpr int GP_WEAPON_GROUP_COUNT = 5;
+
+// Drawable items assignable to gamepad weapon groups, in canonical cycle order.
+enum GamepadWeaponItem {
+    GP_WITEM_FISTS = 0,
+    GP_WITEM_PISTOL = 1,
+    GP_WITEM_M16 = 2,
+    GP_WITEM_SHOTGUN = 3,
+    GP_WITEM_GRENADE = 4,
+    GP_WITEM_BAT = 5,
+    GP_WITEM_KNIFE = 6,
+    GP_WITEM_EXPLOSIVES = 7,
+    GP_WITEM_WIRE_CUTTER = 8,
+    GP_WITEM_COUNT = 9
+};
+
+struct GamepadWeaponItemInfo {
+    GamepadWeaponItem item;
+    int32_t special_type; // SPECIAL_* from things/items/special.h
+    const char* token; // JSON config token (e.g. "fists", "pistol")
+    const char* label; // English display label (pass through LOC_own or use KEYBINDS_gp_weapon_item_label)
+};
+
+// Load gamepad bindings and weapon groups from OpenChaos.config.json (called
+// from KEYBINDS_init() and lazily by runtime getters).
+void KEYBINDS_gp_init(void);
+
+// Metadata & validation.
+const GamepadActionInfo& KEYBINDS_gp_info(GamepadAction act);
+GamepadBind KEYBINDS_gp_get_default(GamepadAction act);
+// True for permanently reserved system buttons (GBTN_SELECT, GBTN_GUIDE, GBTN_START).
+bool KEYBINDS_gp_is_reserved_btn(int gbtn);
+// True for bindable common gamepad buttons (0..16 excluding reserved buttons).
+bool KEYBINDS_gp_is_valid_btn(int gbtn);
+
+// Localized UI strings (static literals routed through LOC_own()).
+const char* KEYBINDS_gp_label(GamepadAction act);
+const char* KEYBINDS_gp_hint(GamepadAction act);
+const char* KEYBINDS_gp_section_label(GamepadAction act);
+const char* KEYBINDS_gp_weapon_item_label(GamepadWeaponItem item);
+
+// Binding access, context-scoped conflict swap & reset.
+GamepadBind KEYBINDS_gp_get(GamepadAction act);
+// Assigns `bind` to `act`, swapping with any conflicting action in the same
+// KeybindContext (GP_FOOT vs GP_CAR). Setting GP_BIND_NONE never swaps. Drains
+// press_pending on old/new/swapped buttons and persists immediately to
+// OpenChaos.config.json. Returns false if `act` or `bind` is invalid/reserved.
+// When non-null, *out_swapped receives the swapped action (or GP_ACT_COUNT).
+bool KEYBINDS_gp_set(GamepadAction act, GamepadBind bind, GamepadAction* out_swapped = nullptr);
+// Resets both gamepad button bindings AND all 5 weapon groups to defaults.
+void KEYBINDS_gp_reset_defaults(void);
+// Resets only gamepad button bindings to defaults (keeps weapon groups).
+void KEYBINDS_gp_reset_bindings_only(void);
+
+// Weapon groups (group_idx in 0..GP_WEAPON_GROUP_COUNT-1).
+const GamepadWeaponItemInfo& KEYBINDS_gp_weapon_item_info(GamepadWeaponItem item);
+const char* KEYBINDS_gp_group_config_key(int group_idx);
+uint16_t KEYBINDS_gp_group_get_default_mask(int group_idx);
+uint16_t KEYBINDS_gp_group_get_mask(int group_idx);
+void KEYBINDS_gp_group_set_mask(int group_idx, uint16_t mask);
+void KEYBINDS_gp_group_toggle_item(int group_idx, GamepadWeaponItem item);
+void KEYBINDS_gp_group_clear(int group_idx);
+void KEYBINDS_gp_groups_reset_defaults(void);
+// Returns the first group index (0..4) whose mask contains `item` AND whose
+// GP_FOOT_WEAPON_GROUP_* action is currently bound, or -1 if none.
+int KEYBINDS_gp_find_group_for_item(GamepadWeaponItem item);
+
+// Token serialization, glyph lookup & summary formatting.
+const char* KEYBINDS_gp_bind_to_token(GamepadBind bind);
+bool KEYBINDS_gp_token_to_bind(const char* token, GamepadBind* out);
+// Maps `bind` to the active controller style's input_prompt_map.cpp glyph id
+// (e.g. "xb_a" / "ps_cross"), or "" when unbound or no glyph exists.
+const char* KEYBINDS_gp_bind_to_glyph_token(GamepadBind bind);
+// Concise comma-separated list of enabled items in canonical order, or "" if empty.
+std::string KEYBINDS_gp_group_summary(int group_idx, bool localize = true);
+
+// Unified runtime gamepad input queries (wrap input_frame gamepad APIs).
+bool KEYBINDS_gp_held(GamepadAction act);
+bool KEYBINDS_gp_just_pressed(GamepadAction act);
+bool KEYBINDS_gp_just_released(GamepadAction act);
+bool KEYBINDS_gp_press_pending(GamepadAction act);
+void KEYBINDS_gp_consume(GamepadAction act);
+// Returns GTRIG_L2 if bound to GBTN_L2_DIGITAL, GTRIG_R2 if bound to
+// GBTN_R2_DIGITAL, or -1 otherwise.
+int KEYBINDS_gp_trigger_code(GamepadAction act);
+
+// Returns GAXIS_LEFT normally, or GAXIS_RIGHT when Swap Sticks is enabled.
+int KEYBINDS_gp_move_stick(void);
+
+// Returns GAXIS_RIGHT normally, or GAXIS_LEFT when Swap Sticks is enabled.
+int KEYBINDS_gp_look_stick(void);
