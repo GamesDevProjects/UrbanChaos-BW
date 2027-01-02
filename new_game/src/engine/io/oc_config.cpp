@@ -5,7 +5,7 @@
 #include "engine/io/oc_config.h"
 #include "engine/io/env.h" // INI_get_string (for config.ini migration)
 #include "engine/io/user_data.h" // user data folder (config lives there)
-#include "keybinds/keybinds.h" // default Modern/Classic keybind tables (single source of truth)
+#include "keybinds/keybinds.h" // default KBM & Gamepad keybind tables (single source of truth)
 
 #include <nlohmann/json.hpp>
 #include <filesystem>
@@ -91,8 +91,9 @@ static void build_defaults_and_migrate(const char* ini_path)
         { "textures", { { "tga_overrides_clump_for_levels", true }, { "tga_overrides_clump_for_engine_assets", false } } }
     };
 
-    // Control scheme and default KBM bindings (populated from keybinds_core.cpp
-    // so defaults have a single source of truth).
+    // Control scheme and default KBM + Gamepad bindings & weapon groups
+    // (populated from keybinds_core.cpp / keybinds_gamepad.cpp so defaults
+    // have a single source of truth).
     g_config["controls"] = { { "scheme", "modern" } };
     {
         json modern_binds = json::object();
@@ -108,6 +109,28 @@ static void build_defaults_and_migrate(const char* ini_path)
             classic_binds[KEYBINDS_classic_info(act).config_key] = KEYBINDS_bind_to_token(KEYBINDS_get_classic_default(act));
         }
         g_config["keybinds_classic"] = std::move(classic_binds);
+
+        json gp_binds = json::object();
+        for (int i = 0; i < GP_ACT_COUNT; ++i) {
+            const GamepadAction act = static_cast<GamepadAction>(i);
+            gp_binds[KEYBINDS_gp_info(act).config_key] = KEYBINDS_gp_bind_to_token(KEYBINDS_gp_get_default(act));
+        }
+        g_config["keybinds_gamepad"] = std::move(gp_binds);
+
+        json gp_groups = json::object();
+        for (int g = 0; g < GP_WEAPON_GROUP_COUNT; ++g) {
+            const uint16_t mask = KEYBINDS_gp_group_get_default_mask(g);
+            json items = json::array();
+            for (int w = 0; w < GP_WITEM_COUNT; ++w) {
+                const GamepadWeaponItem item = static_cast<GamepadWeaponItem>(w);
+                if ((mask & static_cast<uint16_t>(1u << w)) != 0)
+                    items.push_back(KEYBINDS_gp_weapon_item_info(item).token);
+            }
+            const char* group_key = KEYBINDS_gp_group_config_key(g);
+            if (group_key)
+                gp_groups[group_key] = std::move(items);
+        }
+        g_config["gamepad_weapon_groups"] = std::move(gp_groups);
     }
 
     // --- config.ini auto-import: TEMPORARILY DISABLED ---------------------

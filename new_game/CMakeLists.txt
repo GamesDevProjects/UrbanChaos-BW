@@ -622,8 +622,9 @@ set(SOURCES_NEW
     src/settings/settings_core.cpp
     src/settings/settings_ui.cpp
 
-    # --- Unified KBM Keybinds & Classic Controls ---
+    # --- Unified KBM & Gamepad Keybinds ---
     src/keybinds/keybinds_core.cpp
+    src/keybinds/keybinds_gamepad.cpp
 
     # === Localization mods ===
     src/localization/localization.cpp
