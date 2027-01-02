@@ -1103,6 +1103,11 @@ round_again:;
                     if (EWAY_tutorial_counter > 64 * 20 * 2) {
                         if (close_edge) {
                             EWAY_tutorial_string = NULL;
+                            // Drain sticky press_pending flags so neither shared nor
+                            // unshared siren/action presses from the tutorial overlay
+                            // leak into the first post-tutorial physics tick, while
+                            // leaving held movement sticks untouched.
+                            input_drain_all_press_pending();
 
                             NET_PERSON(0)->Genus.Person->Flags &= ~(FLAG_PERSON_REQUEST_KICK | FLAG_PERSON_REQUEST_PUNCH | FLAG_PERSON_REQUEST_JUMP);
                             // Original code set InputDone = -1 (mask ALL 18

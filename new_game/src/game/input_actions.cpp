@@ -4283,13 +4283,15 @@ ULONG get_hardware_input(UWORD type)
     // each other's pending flag.
     //
     // Preserve a shared car-siren press_pending across get_hardware_input()
-    // when driving with gameplay input enabled so apply_button_input_car()
-    // consumes it later in the same tick instead of foot drains wiping it
-    // (cross-context actions GP_FOOT_SPRINT / GP_FOOT_USE vs GP_CAR_SIREN, and
-    // KB_MOD_FOOT_USE / KB_CLS_ACTION vs active KBM car siren can legally share
-    // the same button/key). When not driving, in input debug, or with gameplay
-    // input disabled, drain unconditionally so stale presses never leak across
-    // menus, cutscenes, debug overlays, or scheme/device switches.
+    // when driving with gameplay input enabled and no tutorial overlay active
+    // so apply_button_input_car() consumes it later in the same tick instead of
+    // foot drains wiping it (cross-context actions GP_FOOT_SPRINT / GP_FOOT_USE
+    // vs GP_CAR_SIREN, and KB_MOD_FOOT_USE / KB_CLS_ACTION vs active KBM car
+    // siren can legally share the same button/key). When not driving, during a
+    // tutorial overlay (where hardware_input_continue() polls while physics is
+    // frozen), in input debug, or with gameplay input disabled, drain
+    // unconditionally so stale presses never leak across menus, cutscenes,
+    // tutorial overlays, debug overlays, or scheme/device switches.
     const bool pad_use_pending = KEYBINDS_gp_press_pending(GP_FOOT_USE);
     const bool pad_sprint_pending = KEYBINDS_gp_press_pending(GP_FOOT_SPRINT);
     const bool cls_action_pending = KEYBINDS_classic_press_pending(KB_CLS_ACTION);
@@ -4298,7 +4300,7 @@ ULONG get_hardware_input(UWORD type)
     Thing* p_pc_drain = NET_PERSON(0);
     const bool driving_now = p_pc_drain && p_pc_drain->Genus.Person
         && (p_pc_drain->Genus.Person->Flags & FLAG_PERSON_DRIVING);
-    const bool defer_shared_siren = driving_now && !input_debug_is_active() && input_gameplay_enabled();
+    const bool defer_shared_siren = driving_now && !EWAY_tutorial_string && !input_debug_is_active() && input_gameplay_enabled();
     const GamepadBind gp_siren_bind = KEYBINDS_gp_get(GP_CAR_SIREN);
     const KbmBind kb_siren_bind = (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC)
         ? KEYBINDS_get_classic(KB_CLS_JUMP)
