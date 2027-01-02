@@ -7,8 +7,9 @@
 #include "engine/input/input_frame.h" // input_key_*, input_mouse_btn_*, INPUT_MBTN_COUNT
 #include "engine/input/mouse_capture.h" // mouse_capture_sync_scheme
 #include "engine/io/oc_config.h" // OC_CONFIG_get_string, OC_CONFIG_set_string
-#include "game/action_map/input_codes.h" // KKEY_*, MBTN_*
+#include "game/action_map/input_codes.h" // KKEY_*, MBTN_*, GAXIS_*
 #include "localization/localization.h" // LOC_own
+#include "ui/input_glyphs/input_glyphs.h" // input_glyph_active_gamepad_device, GLYPH_DEV_PS
 
 #include <cctype>
 #include <cstdio>
@@ -209,32 +210,32 @@ constexpr KbmBind k_modern_defaults[KB_MOD_COUNT] = {
 
 constexpr KeybindActionInfo k_modern_info[KB_MOD_COUNT] = {
     // On-Foot (18)
-    { "foot_move_forward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
-    { "foot_move_backward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
-    { "foot_move_left", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "foot_move_right", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "foot_jump", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_a", nullptr, "ps_cross", nullptr },
-    { "foot_sprint", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_ls_press", nullptr, "ps_l3", nullptr },
-    { "foot_stealth", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_y", nullptr, "ps_triangle", nullptr },
-    { "foot_use", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_x", nullptr, "ps_square", nullptr },
-    { "foot_tactical", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_lt", nullptr, "ps_l2", nullptr },
-    { "foot_aim", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_lb", nullptr, "ps_l1", nullptr },
-    { "foot_punch", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rt", nullptr, "ps_r2", nullptr },
-    { "foot_kick", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rb", nullptr, "ps_r1", nullptr },
-    { "foot_weapon_next", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_rs_press", nullptr, "ps_r3", nullptr },
-    { "foot_weapon_pistol", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_dpad_up", nullptr, "ps_dpad_up", nullptr },
-    { "foot_weapon_m16", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_dpad_left", nullptr, "ps_dpad_left", nullptr },
-    { "foot_weapon_shotgun", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_dpad_right", nullptr, "ps_dpad_right", nullptr },
-    { "foot_weapon_grenade", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_dpad_up", "xb_dpad_right", "ps_dpad_up", "ps_dpad_right" },
-    { "foot_weapon_melee", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT, "xb_dpad_down", nullptr, "ps_dpad_down", nullptr },
+    { "foot_move_forward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_move_backward", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_move_left", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_move_right", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_jump", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_sprint", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_stealth", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_use", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_tactical", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_aim", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_punch", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_kick", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_next", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_pistol", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_m16", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_shotgun", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_grenade", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
+    { "foot_weapon_melee", KEYBIND_CTX_MODERN_FOOT, KEYBIND_SEC_MODERN_FOOT },
 
     // In-Vehicle (6)
-    { "car_accel", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_rt", nullptr, "ps_r2", nullptr },
-    { "car_reverse", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_lt", nullptr, "ps_l2", nullptr },
-    { "car_steer_left", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "car_steer_right", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "car_brake", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_lb", nullptr, "ps_l1", nullptr },
-    { "car_siren", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR, "xb_y", nullptr, "ps_triangle", nullptr },
+    { "car_accel", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
+    { "car_reverse", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
+    { "car_steer_left", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
+    { "car_steer_right", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
+    { "car_brake", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
+    { "car_siren", KEYBIND_CTX_MODERN_CAR, KEYBIND_SEC_MODERN_CAR },
 };
 
 constexpr KbmBind k_classic_defaults[KB_CLS_COUNT] = {
@@ -261,24 +262,24 @@ constexpr KbmBind k_classic_defaults[KB_CLS_COUNT] = {
 
 constexpr KeybindActionInfo k_classic_info[KB_CLS_COUNT] = {
     // Classic Controls 1999 (10)
-    { "move_forward", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
-    { "move_backward", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_ls_v", nullptr, "ps_ls_v", nullptr },
-    { "turn_left", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "turn_right", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_ls_h", nullptr, "ps_ls_h", nullptr },
-    { "punch", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_rt", nullptr, "ps_r2", nullptr },
-    { "kick", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_rb", nullptr, "ps_r1", nullptr },
-    { "action", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_x", nullptr, "ps_square", nullptr },
-    { "jump", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_a", nullptr, "ps_cross", nullptr },
-    { "inventory", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_rs_press", nullptr, "ps_r3", nullptr },
-    { "first_person", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE, "xb_lb", nullptr, "ps_l1", nullptr },
+    { "move_forward", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "move_backward", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "turn_left", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "turn_right", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "punch", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "kick", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "action", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "jump", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "inventory", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
+    { "first_person", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CORE },
 
     // Camera (6)
-    { "cam_behind", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
-    { "cam_left", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
-    { "cam_right", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
-    { "cam_view_1", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
-    { "cam_view_2", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
-    { "cam_view_3", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA, nullptr, nullptr, nullptr, nullptr },
+    { "cam_behind", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
+    { "cam_left", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
+    { "cam_right", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
+    { "cam_view_1", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
+    { "cam_view_2", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
+    { "cam_view_3", KEYBIND_CTX_CLASSIC, KEYBIND_SEC_CLASSIC_CAMERA },
 };
 
 static_assert(KB_MOD_COUNT == 24, "Modern action catalog must have 24 actions (18 On-Foot + 6 In-Vehicle)");
@@ -894,7 +895,7 @@ const char* KEYBINDS_modern_hint(ModernAction action)
     case KB_MOD_FOOT_JUMP:
         return LOC_own("Jump, grab ledges, or backflip while backing away.");
     case KB_MOD_FOOT_SPRINT:
-        return LOC_own("Hold (KBM) or press L3 (gamepad) while running to sprint.");
+        return LOC_own("Hold (KBM) or press Sprint (gamepad) while running to sprint.");
     case KB_MOD_FOOT_STEALTH:
         return LOC_own("Hold from standstill to crouch and crawl.");
     case KB_MOD_FOOT_USE:
@@ -1027,6 +1028,129 @@ const char* KEYBINDS_section_label(KeybindSection section)
         return LOC_own("CLASSIC CONTROLS (1999)");
     case KEYBIND_SEC_CLASSIC_CAMERA:
         return LOC_own("CAMERA");
+    default:
+        return "";
+    }
+}
+
+namespace {
+
+const char* gp_stick_glyph_token(int gaxis, bool horizontal)
+{
+    const bool ps = (input_glyph_active_gamepad_device() == GLYPH_DEV_PS);
+    if (gaxis == GAXIS_RIGHT) {
+        if (horizontal)
+            return ps ? "ps_rs_h" : "xb_rs_h";
+        return ps ? "ps_rs_v" : "xb_rs_v";
+    }
+    if (horizontal)
+        return ps ? "ps_ls_h" : "xb_ls_h";
+    return ps ? "ps_ls_v" : "xb_ls_v";
+}
+
+const char* gp_action_glyph_token(GamepadAction act)
+{
+    return KEYBINDS_gp_bind_to_glyph_token(KEYBINDS_gp_get(act));
+}
+
+const char* gp_weapon_item_glyph_token(GamepadWeaponItem item)
+{
+    const int group_idx = KEYBINDS_gp_find_group_for_item(item);
+    if (group_idx < 0)
+        return "";
+    return gp_action_glyph_token(static_cast<GamepadAction>(GP_FOOT_WEAPON_GROUP_1 + group_idx));
+}
+
+} // namespace
+
+const char* KEYBINDS_modern_gp_glyph_token(ModernAction action)
+{
+    switch (action) {
+    case KB_MOD_FOOT_MOVE_FORWARD:
+    case KB_MOD_FOOT_MOVE_BACKWARD:
+        return gp_stick_glyph_token(KEYBINDS_gp_move_stick(), /*horizontal=*/false);
+    case KB_MOD_FOOT_MOVE_LEFT:
+    case KB_MOD_FOOT_MOVE_RIGHT:
+        return gp_stick_glyph_token(KEYBINDS_gp_move_stick(), /*horizontal=*/true);
+    case KB_MOD_FOOT_JUMP:
+        return gp_action_glyph_token(GP_FOOT_JUMP);
+    case KB_MOD_FOOT_SPRINT:
+        return gp_action_glyph_token(GP_FOOT_SPRINT);
+    case KB_MOD_FOOT_STEALTH:
+        return gp_action_glyph_token(GP_FOOT_STEALTH);
+    case KB_MOD_FOOT_USE:
+        return gp_action_glyph_token(GP_FOOT_USE);
+    case KB_MOD_FOOT_TACTICAL:
+        return gp_action_glyph_token(GP_FOOT_TACTICAL);
+    case KB_MOD_FOOT_AIM:
+        return gp_action_glyph_token(GP_FOOT_AIM);
+    case KB_MOD_FOOT_PUNCH:
+        return gp_action_glyph_token(GP_FOOT_PUNCH);
+    case KB_MOD_FOOT_KICK:
+        return gp_action_glyph_token(GP_FOOT_KICK);
+    case KB_MOD_FOOT_WEAPON_NEXT:
+        return gp_action_glyph_token(GP_FOOT_WEAPON_NEXT);
+    case KB_MOD_FOOT_WEAPON_PISTOL:
+        return gp_weapon_item_glyph_token(GP_WITEM_PISTOL);
+    case KB_MOD_FOOT_WEAPON_M16:
+        return gp_weapon_item_glyph_token(GP_WITEM_M16);
+    case KB_MOD_FOOT_WEAPON_SHOTGUN:
+        return gp_weapon_item_glyph_token(GP_WITEM_SHOTGUN);
+    case KB_MOD_FOOT_WEAPON_GRENADE:
+        return gp_weapon_item_glyph_token(GP_WITEM_GRENADE);
+    case KB_MOD_FOOT_WEAPON_MELEE: {
+        int group_idx = KEYBINDS_gp_find_group_for_item(GP_WITEM_BAT);
+        if (group_idx < 0)
+            group_idx = KEYBINDS_gp_find_group_for_item(GP_WITEM_KNIFE);
+        if (group_idx < 0)
+            group_idx = KEYBINDS_gp_find_group_for_item(GP_WITEM_FISTS);
+        if (group_idx < 0)
+            return "";
+        return gp_action_glyph_token(static_cast<GamepadAction>(GP_FOOT_WEAPON_GROUP_1 + group_idx));
+    }
+    case KB_MOD_CAR_ACCEL:
+        return gp_action_glyph_token(GP_CAR_ACCEL);
+    case KB_MOD_CAR_REVERSE:
+        return gp_action_glyph_token(GP_CAR_REVERSE);
+    case KB_MOD_CAR_STEER_LEFT:
+    case KB_MOD_CAR_STEER_RIGHT:
+        return gp_stick_glyph_token(KEYBINDS_gp_move_stick(), /*horizontal=*/true);
+    case KB_MOD_CAR_BRAKE:
+        return gp_action_glyph_token(GP_CAR_BRAKE);
+    case KB_MOD_CAR_SIREN:
+        return gp_action_glyph_token(GP_CAR_SIREN);
+    default:
+        return "";
+    }
+}
+
+const char* KEYBINDS_classic_gp_glyph_token(ClassicAction action)
+{
+    switch (action) {
+    case KB_CLS_MOVE_FORWARD:
+    case KB_CLS_MOVE_BACKWARD:
+        return gp_stick_glyph_token(KEYBINDS_gp_move_stick(), /*horizontal=*/false);
+    case KB_CLS_TURN_LEFT:
+    case KB_CLS_TURN_RIGHT:
+        return gp_stick_glyph_token(KEYBINDS_gp_move_stick(), /*horizontal=*/true);
+    case KB_CLS_PUNCH:
+        return gp_action_glyph_token(GP_FOOT_PUNCH);
+    case KB_CLS_KICK:
+        return gp_action_glyph_token(GP_FOOT_KICK);
+    case KB_CLS_ACTION:
+        return gp_action_glyph_token(GP_FOOT_USE);
+    case KB_CLS_JUMP:
+        return gp_action_glyph_token(GP_FOOT_JUMP);
+    case KB_CLS_INVENTORY:
+        return gp_action_glyph_token(GP_FOOT_WEAPON_NEXT);
+    case KB_CLS_FIRST_PERSON:
+        return gp_action_glyph_token(GP_FOOT_AIM);
+    case KB_CLS_CAM_BEHIND:
+    case KB_CLS_CAM_LEFT:
+    case KB_CLS_CAM_RIGHT:
+    case KB_CLS_CAM_VIEW_1:
+    case KB_CLS_CAM_VIEW_2:
+    case KB_CLS_CAM_VIEW_3:
     default:
         return "";
     }

@@ -1980,13 +1980,15 @@ void process_controls(void)
                         continue;
                     if (KEYBINDS_gp_just_pressed(group_act)) {
                         controls_select_weapon_group(darci, the_player, g);
+                        if (next_weapon_held)
+                            s_r3_scroll_used = true;
                         break;
                     }
                 }
             }
 
             // Next Weapon release -> run the weapon-select algorithm, unless
-            // the hold was used to scroll (press was spent browsing).
+            // the hold was used to scroll or select a weapon group.
             if (KEYBINDS_gp_just_released(GP_FOOT_WEAPON_NEXT) && !s_r3_scroll_used)
                 weapon_select_algorithm(darci, the_player);
 
@@ -2028,7 +2030,8 @@ void process_controls(void)
                 }
             } else {
                 // Gamepad active while Classic scheme is selected: gamepad
-                // D-pad/R3 above handles weapons; drain wheel to avoid stale scroll.
+                // GP_FOOT_WEAPON_GROUP_1..5 and GP_FOOT_WEAPON_NEXT above
+                // handle weapons; drain wheel to avoid stale scroll.
                 input_mouse_wheel_consume();
             }
 

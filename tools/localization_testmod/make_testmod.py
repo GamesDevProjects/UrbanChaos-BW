@@ -114,7 +114,7 @@ ACHIEVEMENTS_UI_SOURCE = ACHIEVEMENTS_DIR / "achievements_ui.cpp"
 SETTINGS_DIR = REPO / "new_game" / "src" / "settings"
 SETTINGS_SOURCES = [SETTINGS_DIR / "settings_ui.cpp", SETTINGS_DIR / "settings_core.cpp"]
 KEYBINDS_DIR = REPO / "new_game" / "src" / "keybinds"
-KEYBINDS_SOURCES = [KEYBINDS_DIR / "keybinds_core.cpp"]
+KEYBINDS_SOURCES = [KEYBINDS_DIR / "keybinds_core.cpp", KEYBINDS_DIR / "keybinds_gamepad.cpp"]
 
 # Lang ids translated by the test mod (main menu, options, |N prompts, and the
 # pause menu's quick save items with their confirm dialog).

@@ -222,8 +222,6 @@ constexpr SLONG KB_PILL_TEXT_MAX_PX = static_cast<SLONG>(KB_PILL_X2 - KB_PILL_X1
 constexpr SLONG KB_PILL_MIN_SCALE = 176;
 constexpr SLONG KB_COL_GP_CX = static_cast<SLONG>((KB_PILL_X2 + ROW_HL_RIGHT_SCROLL_X) * 0.5f);
 constexpr float KB_GLYPH_SINGLE_H = 20.0f;
-constexpr float KB_GLYPH_CHORD_H = 19.0f;
-constexpr float KB_GLYPH_CHORD_GAP = 3.0f;
 constexpr float KB_SECTION_RULE_H = 1.0f;
 constexpr float KB_SECTION_RULE_INSET_X = 12.0f;
 
@@ -2475,7 +2473,6 @@ void render_keybinds_subview(float alpha_factor, bool in_pause)
     draw_shadow_centred(LOC_own("GAMEPAD"), KB_COL_GP_CX, col_hdr_y, COL_DIM, text_fade, KB_COL_HDR_SCALE);
 
     // Rows
-    const GlyphDevice active_gp_dev = input_glyph_active_gamepad_device();
     for (int r = 0; r < visible; ++r) {
         const int list_idx = s_ui.kb_scroll + r;
         const KeybindRow& row = s_ui.kb_rows[list_idx];
@@ -2509,32 +2506,20 @@ void render_keybinds_subview(float alpha_factor, bool in_pause)
             draw_shadow_centred(pill_fit.c_str(), KB_COL_KBM_CX,
                 text_y + scaled_text_y_adjust(pill_scale), pill_text_col, text_fade, pill_scale);
 
-            // Gamepad Xbox / PlayStation glyph column (read-only, full opacity via input_glyph_draw_cell)
-            const KeybindActionInfo& info = is_classic
-                ? KEYBINDS_classic_info(static_cast<ClassicAction>(row.value))
-                : KEYBINDS_modern_info(static_cast<ModernAction>(row.value));
-            const char* id1 = (active_gp_dev == GLYPH_DEV_PS) ? info.glyph_ps_primary : info.glyph_xbox_primary;
-            const char* id2 = (active_gp_dev == GLYPH_DEV_PS) ? info.glyph_ps_secondary : info.glyph_xbox_secondary;
+            // Gamepad Xbox / PlayStation glyph column (read-only, resolved live
+            // from current gamepad bindings, weapon groups, Swap Sticks, and
+            // Gamepad Icons style).
+            const char* glyph_id = is_classic
+                ? KEYBINDS_classic_gp_glyph_token(static_cast<ClassicAction>(row.value))
+                : KEYBINDS_modern_gp_glyph_token(static_cast<ModernAction>(row.value));
 
-            if (!id1) {
+            if (!glyph_id || !glyph_id[0]) {
                 draw_shadow_centred("--", KB_COL_GP_CX, text_y, COL_MUTED, text_fade);
-            } else if (!id2) {
+            } else {
                 const float adv = input_glyph_cell_advance(KB_GLYPH_SINGLE_H);
                 const float gx = static_cast<float>(KB_COL_GP_CX) - adv * 0.5f;
                 const float gy = ry + (KB_ROW_H - KB_GLYPH_SINGLE_H) * 0.5f;
-                draw_gamepad_glyph_id(id1, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
-            } else {
-                // 2-icon chord (Grenade: D-pad Up + D-pad Right)
-                const float adv = input_glyph_cell_advance(KB_GLYPH_CHORD_H);
-                const float plus_w = static_cast<float>(measure_text_px("+"));
-                const float total_w = adv + KB_GLYPH_CHORD_GAP + plus_w + KB_GLYPH_CHORD_GAP + adv;
-                const float x1 = static_cast<float>(KB_COL_GP_CX) - total_w * 0.5f;
-                const float x_plus = x1 + adv + KB_GLYPH_CHORD_GAP;
-                const float x2 = x_plus + plus_w + KB_GLYPH_CHORD_GAP;
-                const float gy = ry + (KB_ROW_H - KB_GLYPH_CHORD_H) * 0.5f;
-                draw_gamepad_glyph_id(id1, x1, gy, KB_GLYPH_CHORD_H, glyph_alpha);
-                draw_shadow_text("+", static_cast<SLONG>(x_plus), text_y, COL_DIM, text_fade);
-                draw_gamepad_glyph_id(id2, x2, gy, KB_GLYPH_CHORD_H, glyph_alpha);
+                draw_gamepad_glyph_id(glyph_id, gx, gy, KB_GLYPH_SINGLE_H, glyph_alpha);
             }
         } else if (row.kind == KeybindRowKind::ResetDefaults) {
             const char* reset_raw = LOC_own("Reset to Defaults");

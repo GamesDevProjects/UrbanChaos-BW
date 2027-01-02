@@ -4278,20 +4278,53 @@ ULONG apply_button_input_car(Thing* p_furn, ULONG input)
 // Pass INPUT_TYPE_KEY | INPUT_TYPE_JOY for full input; add INPUT_TYPE_GONEDOWN for edge-only.
 ULONG get_hardware_input(UWORD type)
 {
-    // Read and unconditionally drain sticky press_pending for Use/Action and
-    // gamepad Sprint every tick — even when input_debug is active, gameplay
-    // input is disabled, or another control scheme/device is active — so stale
-    // presses never leak across menus, cutscenes, debug overlays, or
-    // scheme/device switches. Read all before consuming so identical bindings
-    // across schemes cannot consume each other's pending flag.
+    // Read sticky press_pending for Use/Action and gamepad Sprint every tick
+    // before consuming so identical bindings across schemes cannot consume
+    // each other's pending flag.
+    //
+    // Preserve a shared car-siren press_pending across get_hardware_input()
+    // when driving with gameplay input enabled so apply_button_input_car()
+    // consumes it later in the same tick instead of foot drains wiping it
+    // (cross-context actions GP_FOOT_SPRINT / GP_FOOT_USE vs GP_CAR_SIREN, and
+    // KB_MOD_FOOT_USE / KB_CLS_ACTION vs active KBM car siren can legally share
+    // the same button/key). When not driving, in input debug, or with gameplay
+    // input disabled, drain unconditionally so stale presses never leak across
+    // menus, cutscenes, debug overlays, or scheme/device switches.
     const bool pad_use_pending = KEYBINDS_gp_press_pending(GP_FOOT_USE);
     const bool pad_sprint_pending = KEYBINDS_gp_press_pending(GP_FOOT_SPRINT);
     const bool cls_action_pending = KEYBINDS_classic_press_pending(KB_CLS_ACTION);
     const bool mod_use_pending = KEYBINDS_modern_press_pending(KB_MOD_FOOT_USE);
-    KEYBINDS_gp_consume(GP_FOOT_USE);
-    KEYBINDS_gp_consume(GP_FOOT_SPRINT);
-    KEYBINDS_classic_consume(KB_CLS_ACTION);
-    KEYBINDS_modern_consume(KB_MOD_FOOT_USE);
+
+    Thing* p_pc_drain = NET_PERSON(0);
+    const bool driving_now = p_pc_drain && p_pc_drain->Genus.Person
+        && (p_pc_drain->Genus.Person->Flags & FLAG_PERSON_DRIVING);
+    const bool defer_shared_siren = driving_now && !input_debug_is_active() && input_gameplay_enabled();
+    const GamepadBind gp_siren_bind = KEYBINDS_gp_get(GP_CAR_SIREN);
+    const KbmBind kb_siren_bind = (KEYBINDS_get_scheme() == CONTROL_SCHEME_CLASSIC)
+        ? KEYBINDS_get_classic(KB_CLS_JUMP)
+        : KEYBINDS_get_modern(KB_MOD_CAR_SIREN);
+
+    const bool gp_use_shares_siren = defer_shared_siren
+        && gp_siren_bind.kind == GP_BIND_BTN
+        && KEYBINDS_gp_get(GP_FOOT_USE) == gp_siren_bind;
+    const bool gp_sprint_shares_siren = defer_shared_siren
+        && gp_siren_bind.kind == GP_BIND_BTN
+        && KEYBINDS_gp_get(GP_FOOT_SPRINT) == gp_siren_bind;
+    const bool cls_action_shares_siren = defer_shared_siren
+        && kb_siren_bind.kind != KBM_BIND_NONE
+        && KEYBINDS_get_classic(KB_CLS_ACTION) == kb_siren_bind;
+    const bool mod_use_shares_siren = defer_shared_siren
+        && kb_siren_bind.kind != KBM_BIND_NONE
+        && KEYBINDS_get_modern(KB_MOD_FOOT_USE) == kb_siren_bind;
+
+    if (!gp_use_shares_siren)
+        KEYBINDS_gp_consume(GP_FOOT_USE);
+    if (!gp_sprint_shares_siren)
+        KEYBINDS_gp_consume(GP_FOOT_SPRINT);
+    if (!cls_action_shares_siren)
+        KEYBINDS_classic_consume(KB_CLS_ACTION);
+    if (!mod_use_shares_siren)
+        KEYBINDS_modern_consume(KB_MOD_FOOT_USE);
     g_action_fresh_press = false;
 
     // Modal input debug panel consumes all input — return no-input so
@@ -4660,7 +4693,6 @@ ULONG get_hardware_input(UWORD type)
             g_backwalk_held = false;
             g_zoom_active = false;
             g_pad_sprint_latched = false;
-            KEYBINDS_gp_consume(GP_FOOT_SPRINT);
             g_l2_roll_request = 0;
             g_l2_engage_window_ticks = 0;
 
@@ -4852,7 +4884,6 @@ ULONG get_hardware_input(UWORD type)
                 const bool zoom_held = input_gameplay_enabled() && KEYBINDS_modern_held(KB_MOD_FOOT_AIM);
                 process_zoom_and_backwalk(zoom_held, dx_c, dy_c, stick_in_deadzone, NET_PERSON(0));
                 g_pad_sprint_latched = false;
-                KEYBINDS_gp_consume(GP_FOOT_SPRINT);
             }
 
             if (input_key_held(ACT_FOOT_INVENTORY_KKEY))

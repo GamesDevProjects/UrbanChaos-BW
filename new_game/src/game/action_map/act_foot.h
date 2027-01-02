@@ -27,8 +27,8 @@
 //   - Live gameplay keyboard & mouse bindings (Modern & Classic 1999) are
 //     owned by new_game/src/keybinds/keybinds_core.cpp (KEYBINDS_modern_* /
 //     KEYBINDS_classic_*).
-//   - Live Modern gamepad gameplay bindings (14 On-Foot actions + 5 custom
-//     weapon groups) and Swap Sticks roles are owned by
+//   - Live Modern gamepad gameplay bindings (14 On-Foot actions, including
+//     5 custom weapon groups) and Swap Sticks roles are owned by
 //     new_game/src/keybinds/keybinds_gamepad.cpp (KEYBINDS_gp_*).
 // The rebindable ACT_FOOT_*_KKEY, *_MBTN, *_GBTN, *_GTRIG, and *_GAXIS
 // constants below are kept as default reference constants only — changing them
@@ -82,11 +82,13 @@ constexpr int ACT_FOOT_MOVE_Y_VAXIS = VAXIS_Y;
 // removed (was Z) — punch is mouse-only on keyboard layout.
 // KICK: RMB (mouse) + gamepad R1. KKEY binding removed (was X).
 // The old single ACTION button was split into three (OpenChaos):
-//   SPRINT  — hold while running to sprint. Keyboard Left Shift / gamepad Circle.
-//   STEALTH — hold to crouch (stealth pose). Keyboard C / gamepad Triangle.
+//   SPRINT  — hold while running to sprint (KBM Left Shift) or press/hold while
+//             running on gamepad (default L3/LS, rebindable via GP_FOOT_SPRINT).
+//   STEALTH — hold to crouch (stealth pose). Keyboard C / gamepad Triangle (Y).
 //   USE     — the interaction multitool (get in/out of vehicle, pick up, search,
-//             arrest, levers, grapple, ...). Keyboard F / gamepad Square.
-// SPRINT keeps Circle's widget-CANCEL role (back out of in-game forms).
+//             arrest, levers, grapple, ...). Keyboard F / gamepad Square (X).
+// In-game legacy forms (widget.cpp) read ACT_MENU_CANCEL_GBTN directly rather
+// than gameplay INPUT_MASK_* bits.
 // JUMP: keyboard SPACE + Cross/A.
 
 // Default Modern combat/movement keys (live bindings owned by src/keybinds/keybinds_core.cpp).

@@ -67,12 +67,12 @@ constexpr int ACT_CAR_REVERSE_KKEY = KKEY_S; // reverse
 // Toggles siren / lights in apply_button_input_car. Edge-triggered via
 // input_frame's sticky press_pending (level signals would re-fire every
 // physics tick while held). Live KBM binding is owned by
-// src/keybinds/keybinds_core.cpp (KB_MOD_CAR_SIREN / KB_CLS_JUMP); gamepad
-// Triangle (Y) reads ACT_CAR_SIREN_GBTN directly. Triangle is no longer the
-// menu-cancel button (moved to Circle) but the drain logic in
-// process_hardware_level_input_for_player still drains its press_pending while
-// not driving so an on-foot Triangle press doesn't leak into the first
-// car-entry tick.
+// src/keybinds/keybinds_core.cpp (KB_MOD_CAR_SIREN / KB_CLS_JUMP); live
+// gamepad binding (default Triangle / Y) is owned by
+// src/keybinds/keybinds_gamepad.cpp and read via
+// KEYBINDS_gp_press_pending(GP_CAR_SIREN). The drain logic in
+// process_hardware_level_input_for_player drains its press_pending while not
+// driving so an on-foot press doesn't leak into the first car-entry tick.
 
 // Default Modern siren bindings (live bindings owned by
 // src/keybinds/keybinds_core.cpp for KBM and keybinds_gamepad.cpp for gamepad).

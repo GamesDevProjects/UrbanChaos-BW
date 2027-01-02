@@ -221,8 +221,8 @@ SLONG GAMEMENU_process()
     // open-pause when no menu is up.
     //
     // Triangle consume drains its press_pending so the press doesn't leak
-    // into car siren toggle (which reads input_btn_press_pending(ACT_CAR_SIREN_GBTN)) when
-    // the menu closes — physics doesn't run during pause, so the car-siren
+    // into car siren toggle (which reads KEYBINDS_gp_press_pending(GP_CAR_SIREN))
+    // when the menu closes — physics doesn't run during pause, so the car-siren
     // consumer can't drain the pending itself, and a stale flag would fire
     // on the first tick after resume.
     //

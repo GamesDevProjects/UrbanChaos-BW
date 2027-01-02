@@ -136,10 +136,6 @@ struct KeybindActionInfo {
     const char* config_key;
     KeybindContext context;
     KeybindSection section;
-    const char* glyph_xbox_primary; // input_prompt_map id (e.g. "xb_a"), or nullptr
-    const char* glyph_xbox_secondary; // second glyph for 2-icon chords (Grenade), or nullptr
-    const char* glyph_ps_primary; // input_prompt_map id (e.g. "ps_cross"), or nullptr
-    const char* glyph_ps_secondary; // second glyph for 2-icon chords (Grenade), or nullptr
 };
 
 // ---------------------------------------------------------------------------
@@ -237,6 +233,13 @@ const char* KEYBINDS_modern_hint(ModernAction action);
 const char* KEYBINDS_classic_label(ClassicAction action);
 const char* KEYBINDS_classic_hint(ClassicAction action);
 const char* KEYBINDS_section_label(KeybindSection section);
+
+// Live gamepad glyph token for the read-only Gamepad column in KBM Key
+// Bindings (honors current gamepad bindings, weapon groups, Swap Sticks, and
+// active Xbox/PlayStation icon style). Returns "" when no bound gamepad
+// control maps to the action.
+const char* KEYBINDS_modern_gp_glyph_token(ModernAction action);
+const char* KEYBINDS_classic_gp_glyph_token(ClassicAction action);
 
 // ---------------------------------------------------------------------------
 // Gamepad keybinds, 5 custom weapon groups & stick role helpers
