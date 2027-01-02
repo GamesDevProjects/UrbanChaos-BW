@@ -8573,6 +8573,22 @@ void PCOM_oscillate_tympanum(
             }
         }
 
+        // Vertical reach gating for sound-triggered investigations and alerts.
+        // 1 storey = 0x100 (256 wu). Sounds deeper than ~3.5 storeys vertically or
+        // attenuated past the hearing radius (2x vertical distance cost) must not
+        // pull tall-rooftop guards into blind 2D XZ marches toward street combat.
+        static constexpr SLONG PCOM_SOUND_INVESTIGATE_MAX_DY = 0x380; // 3.5 storeys (896 wu)
+        static constexpr SLONG PCOM_SOUND_VERTICAL_WEIGHT_SHIFT = 1; // 2x vertical attenuation
+
+        const SLONG sound_adx = abs((p_found->WorldPos.X >> 8) - sound_x);
+        const SLONG sound_ady = abs((p_found->WorldPos.Y >> 8) - sound_y);
+        const SLONG sound_adz = abs((p_found->WorldPos.Z >> 8) - sound_z);
+        const bool sound_within_vertical_reach =
+            (sound_ady <= PCOM_SOUND_INVESTIGATE_MAX_DY)
+            && ((sound_ady == 0)
+                || (type == PCOM_SOUND_DRAW_GUN && p_person)
+                || ((QDIST2(sound_adx, sound_adz) + (sound_ady << PCOM_SOUND_VERTICAL_WEIGHT_SHIFT)) <= radius));
+
         if (type == PCOM_SOUND_VAN) {
             // Only civilians are scared of cars...
             if (p_found->Genus.Person->Flags & (FLAG_PERSON_DRIVING | FLAG_PERSON_BIKING)) {
@@ -8603,7 +8619,7 @@ void PCOM_oscillate_tympanum(
                     sound_x,
                     sound_y,
                     sound_z)) {
-                if (type == PCOM_SOUND_GRENADE_HIT) {
+                if (type == PCOM_SOUND_GRENADE_HIT && sound_within_vertical_reach) {
                     // Some people will investigate this sound...
                     if (p_found->Genus.Person->pcom_ai == PCOM_AI_GANG || p_found->Genus.Person->pcom_ai == PCOM_AI_COP) {
                         if (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_WARM_HANDS) {
@@ -8653,7 +8669,10 @@ void PCOM_oscillate_tympanum(
 
             case PCOM_AI_GUARD:
 
-                if (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_WARM_HANDS || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK) {
+                if (sound_within_vertical_reach
+                    && (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL
+                        || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_WARM_HANDS
+                        || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK)) {
                     PCOM_set_person_ai_investigate(
                         p_found,
                         sound_x,
@@ -8683,7 +8702,10 @@ void PCOM_oscillate_tympanum(
                     }
                 }
 
-                if (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_WARM_HANDS) {
+                if (sound_within_vertical_reach
+                    && (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL
+                        || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK
+                        || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_WARM_HANDS)) {
                     PCOM_set_person_ai_investigate(
                         p_found,
                         sound_x,
@@ -8712,7 +8734,9 @@ void PCOM_oscillate_tympanum(
 
             case PCOM_AI_MIB:
 
-                if (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK) {
+                if (sound_within_vertical_reach
+                    && (p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_NORMAL
+                        || p_found->Genus.Person->pcom_ai_state == PCOM_AI_STATE_HOMESICK)) {
                     if (p_person && p_person->Genus.Person->PlayerID) {
                         PCOM_alert_nearby_mib_to_attack(p_person);
                     }

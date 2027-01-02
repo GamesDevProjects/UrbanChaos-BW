@@ -1916,11 +1916,22 @@ SLONG can_a_see_b(
     Thing* p_person_a,
     Thing* p_person_b, SLONG range, SLONG no_los)
 {
+    // Vertical vision limits in world units (1 storey = 0x100 = 256 wu).
+    // Allow 1-2 storey balcony/catwalk guards to spot nearby targets below while
+    // rejecting extreme steep sightlines (>45 deg) from tall rooftops.
+    static constexpr SLONG VISION_STEEP_PITCH_MIN_DY = 0x200; // 2 storeys
+    // Close-proximity LOS bypass only applies within a single storey so NPCs
+    // cannot see through solid roofs or floors.
+    static constexpr SLONG VISION_CLOSE_BYPASS_DIST = 0xc0;
+    static constexpr SLONG VISION_CLOSE_BYPASS_MAX_DY = 0x100; // 1 storey
+
     SLONG dx;
+    SLONG dy;
     SLONG dz;
 
     SLONG view;
     SLONG dist;
+    SLONG dist3d;
     SLONG angle;
     SLONG dangle;
     SLONG p_person_b_moving;
@@ -1945,12 +1956,19 @@ SLONG can_a_see_b(
     }
 
     dx = p_person_b->WorldPos.X - p_person_a->WorldPos.X;
+    dy = p_person_b->WorldPos.Y - p_person_a->WorldPos.Y;
     dz = p_person_b->WorldPos.Z - p_person_a->WorldPos.Z;
 
     dx >>= 8;
+    dy >>= 8;
     dz >>= 8;
 
-    dist = QDIST2(abs(dx), abs(dz));
+    SLONG adx = abs(dx);
+    SLONG ady = abs(dy);
+    SLONG adz = abs(dz);
+
+    dist = QDIST2(adx, adz);
+    dist3d = QDIST3(adx, ady, adz);
 
     if (range < 0) {
         // Negative range: ignore ambient conditions, use abs value as max view.
@@ -1986,7 +2004,11 @@ SLONG can_a_see_b(
         }
     }
 
-    if (dist > view) {
+    if (dist > view || dist3d > view) {
+        return UC_FALSE;
+    }
+
+    if (ady > VISION_STEEP_PITCH_MIN_DY && ady > dist) {
         return UC_FALSE;
     }
 
@@ -1996,8 +2018,8 @@ SLONG can_a_see_b(
         dangle = angle - p_person_a->Draw.Tweened->Angle;
         dangle &= 2047;
 
-        if (dist < 0xc0) {
-            // Very close — use a wide FOV of ~123 degrees.
+        if (dist < VISION_CLOSE_BYPASS_DIST && ady < VISION_CLOSE_BYPASS_MAX_DY) {
+            // Very close on the same storey — use a wide FOV of ~123 degrees.
             if (dangle < 700 || dangle > 2048 - 700) {
                 return UC_TRUE;
             } else {

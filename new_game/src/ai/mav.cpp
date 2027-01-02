@@ -27,6 +27,17 @@
 #define TRACE(...)
 #endif
 
+// Safe downward drop limits in MAVHEIGHT units (1 unit = 0x40 = 64 wu; 1 storey = 4 units).
+// First fall damage begins around ~11 dh (2.73 storeys); instant lethal fall (-30000 DY)
+// begins around ~25.6 dh (6.4 storeys). Capping downward MAV edges at 3 storeys (-12 dh)
+// prevents NPCs from pathfinding off lethal rooftops while allowing safe low-roof chases.
+static constexpr SLONG MAV_MAX_SAFE_DROP_DH = -12; // 3 storeys (768 wu)
+// Drops deeper than 1 storey (-4 dh) incur a search penalty in MAV_do() so NPCs prefer
+// stairs/ramps/ladders when a route exists. MAV_score_pos() scales 1 cell = 2 score units,
+// so 2 score per dh equals 1 cell of detour per MAVHEIGHT unit (2 storeys = +16, 3 storeys = +24).
+static constexpr SLONG MAV_DROP_PENALTY_THRESHOLD_DH = -4; // 1 storey (256 wu)
+static constexpr SLONG MAV_DROP_PENALTY_PER_DH = 2;
+
 // uc_orig: MAV_init (fallen/Source/mav.cpp)
 void MAV_init()
 {
@@ -462,19 +473,21 @@ void MAV_precalculate()
 
                             y = MAX(y1, y2);
 
-                            if (there_is_a_los(
-                                    x1, y, z1,
-                                    x2, y, z2,
-                                    LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
-                                opt[i] |= MAV_CAPS_FALL_OFF;
-                            } else {
-                                DFacet* df = &dfacets[los_failure_dfacet];
+                            if (dh >= MAV_MAX_SAFE_DROP_DH) {
+                                if (there_is_a_los(
+                                        x1, y, z1,
+                                        x2, y, z2,
+                                        LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
+                                    opt[i] |= MAV_CAPS_FALL_OFF;
+                                } else {
+                                    DFacet* df = &dfacets[los_failure_dfacet];
 
-                                if (df->FacetType == STOREY_TYPE_FENCE_FLAT) {
-                                    if (df->FacetFlags & FACET_FLAG_UNCLIMBABLE) {
-                                        // Unclimbable fence.
-                                    } else {
-                                        opt[i] |= MAV_CAPS_CLIMB_OVER;
+                                    if (df->FacetType == STOREY_TYPE_FENCE_FLAT) {
+                                        if (df->FacetFlags & FACET_FLAG_UNCLIMBABLE) {
+                                            // Unclimbable fence.
+                                        } else {
+                                            opt[i] |= MAV_CAPS_CLIMB_OVER;
+                                        }
                                     }
                                 }
                             }
@@ -586,7 +599,9 @@ void MAV_precalculate()
                                     x2, y2, z2,
                                     LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
                                 if (dh < 2) {
-                                    opt[i] |= MAV_CAPS_JUMP;
+                                    if (dh >= MAV_MAX_SAFE_DROP_DH) {
+                                        opt[i] |= MAV_CAPS_JUMP;
+                                    }
                                 } else {
                                     if (WITHIN(dh, 2, 5)) {
                                         opt[i] |= MAV_CAPS_JUMPPULL;
@@ -1234,7 +1249,7 @@ typedef struct
 {
     UBYTE x;
     UBYTE z;
-    UBYTE score; // Lower is better (heuristic distance to goal).
+    UWORD score; // Lower is better (heuristic distance + movement penalties; UWORD avoids 8-bit wrap).
     UBYTE length; // Depth from start (capped at MAV_LOOKAHEAD).
 
 } PQ_Type;
@@ -1449,7 +1464,17 @@ MAV_Action MAV_do(
                         next.score += Random() & 0x3;
 
                         if (action == MAV_ACTION_FALL_OFF) {
-                            // Falling off isn't so bad — no extra penalty.
+                            // Penalize multi-storey drops (>1 storey) so NPCs prefer
+                            // stairs/ramps/ladders when a route exists.
+                            // MAVHEIGHT() indexes the 128x128 city grid; skip it when
+                            // MAV_do() is running on a warehouse-local nav grid.
+                            if (MAV_nav_pitch == PAP_SIZE_HI) {
+                                SLONG dh = MAVHEIGHT(mx, mz) - MAVHEIGHT(best.x, best.z);
+
+                                if (dh < MAV_DROP_PENALTY_THRESHOLD_DH) {
+                                    next.score += static_cast<UWORD>((-dh) * MAV_DROP_PENALTY_PER_DH);
+                                }
+                            }
                         } else {
                             next.score += 3;
                         }
@@ -1485,6 +1510,14 @@ MAV_Action MAV_do(
                         mx,
                         mz,
                         i);
+
+                    if (action == MAV_ACTION_JUMP && MAV_nav_pitch == PAP_SIZE_HI) {
+                        SLONG dh = MAVHEIGHT(mx, mz) - MAVHEIGHT(best.x, best.z);
+
+                        if (dh < MAV_DROP_PENALTY_THRESHOLD_DH) {
+                            next.score += static_cast<UWORD>((-dh) * MAV_DROP_PENALTY_PER_DH);
+                        }
+                    }
 
                     PQ_add(next);
                 }
@@ -1747,32 +1780,34 @@ void MAV_precalculate_warehouse_nav(UBYTE ware)
                 if (abs(dh) > 1) {
                     // Different heights — can't just walk.
                     if (dh < 0) {
-                        // Lower target — check for wall/fence in the way.
-                        x1 = (x << 8) + 0x80;
-                        z1 = (z << 8) + 0x80;
-                        x2 = (tx << 8) + 0x80;
-                        z2 = (tz << 8) + 0x80;
+                        if (dh >= MAV_MAX_SAFE_DROP_DH) {
+                            // Lower target — check for wall/fence in the way.
+                            x1 = (x << 8) + 0x80;
+                            z1 = (z << 8) + 0x80;
+                            x2 = (tx << 8) + 0x80;
+                            z2 = (tz << 8) + 0x80;
 
-                        y1 = (MAVHEIGHT(x, z) << 6) + 0x50;
-                        y2 = (MAVHEIGHT(tx, tz) << 6) + 0x50;
+                            y1 = (MAVHEIGHT(x, z) << 6) + 0x50;
+                            y2 = (MAVHEIGHT(tx, tz) << 6) + 0x50;
 
-                        y = MAX(y1, y2);
+                            y = MAX(y1, y2);
 
-                        if (there_is_a_los(
-                                x1, y, z1,
-                                x2, y, z2,
-                                LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
-                            // Can always fall down — nothing in the way.
-                            opt[i] |= MAV_CAPS_FALL_OFF;
-                        } else {
-                            // If there is a fence in the way, we might scale it.
-                            DFacet* df = &dfacets[los_failure_dfacet];
+                            if (there_is_a_los(
+                                    x1, y, z1,
+                                    x2, y, z2,
+                                    LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
+                                // Safe non-lethal drop — nothing in the way.
+                                opt[i] |= MAV_CAPS_FALL_OFF;
+                            } else {
+                                // If there is a fence in the way, we might scale it.
+                                DFacet* df = &dfacets[los_failure_dfacet];
 
-                            if (df->FacetType == STOREY_TYPE_FENCE_FLAT) {
-                                if (df->FacetFlags & FACET_FLAG_UNCLIMBABLE) {
-                                    // Unclimbable fence.
-                                } else {
-                                    opt[i] |= MAV_CAPS_CLIMB_OVER;
+                                if (df->FacetType == STOREY_TYPE_FENCE_FLAT) {
+                                    if (df->FacetFlags & FACET_FLAG_UNCLIMBABLE) {
+                                        // Unclimbable fence.
+                                    } else {
+                                        opt[i] |= MAV_CAPS_CLIMB_OVER;
+                                    }
                                 }
                             }
                         }
@@ -1860,7 +1895,9 @@ void MAV_precalculate_warehouse_nav(UBYTE ware)
                                 x2, y2, z2,
                                 LOS_FLAG_IGNORE_SEETHROUGH_FENCE_FLAG)) {
                             if (dh < 2) {
-                                opt[i] |= MAV_CAPS_JUMP;
+                                if (dh >= MAV_MAX_SAFE_DROP_DH) {
+                                    opt[i] |= MAV_CAPS_JUMP;
+                                }
                             } else {
                                 if (WITHIN(dh, 2, 5)) {
                                     opt[i] |= MAV_CAPS_JUMPPULL;
