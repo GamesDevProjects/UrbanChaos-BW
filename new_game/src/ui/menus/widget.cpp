@@ -6,7 +6,6 @@
 #include "engine/input/keyboard.h"
 #include "engine/input/input_frame.h"
 #include "engine/graphics/pipeline/polypage.h" // PolyPage::UIModeScope
-#include "game/input_actions.h"
 #include "game/action_map/act_menu.h" // ACT_MENU_*
 
 // Sound-to-wave ID mapping for widget events. Uses S_MENU_START/S_MENU_END from sound_id.h.
@@ -82,7 +81,7 @@ SLONG FORM_Process(Form* form)
 {
     CBYTE key;
     Widget* lastfocus;
-    static int input = 0, lastinput = 0;
+    static int nav_input = 0, last_nav_input = 0;
     static int ticker = 0;
 
     if (!form->age)
@@ -140,37 +139,55 @@ SLONG FORM_Process(Form* form)
     } else
         key = 0;
 
-    lastinput = input;
+    // Gamepad navigation and confirm/cancel/start read fixed ACT_MENU_* menu
+    // bindings directly (decoupled from gameplay get_hardware_input /
+    // INPUT_MASK_* so rebinding gameplay actions never breaks legacy widget
+    // dialogs or drains gameplay press_pending flags).
+    constexpr int FORM_NAV_UP = 1 << 0;
+    constexpr int FORM_NAV_DOWN = 1 << 1;
+    constexpr int FORM_NAV_LEFT = 1 << 2;
+    constexpr int FORM_NAV_RIGHT = 1 << 3;
+    constexpr CBYTE FORM_KEY_LEFT = 8;
+    constexpr CBYTE FORM_KEY_RIGHT = 9;
+    constexpr CBYTE FORM_KEY_DOWN = 10;
+    constexpr CBYTE FORM_KEY_UP = 11;
+    constexpr CBYTE FORM_KEY_CONFIRM = 13;
+    constexpr CBYTE FORM_KEY_CANCEL = 27;
+    constexpr SLONG FORM_RETURNCODE_ABORT = -69;
+    constexpr int FORM_NAV_REPEAT_TICKS = 10;
 
-    input = get_hardware_input(INPUT_TYPE_JOY);
-    if (input && (input != lastinput) && (ticker < 1)) {
-        // Translate the gamepad-level input mask into form-ASCII keys (these
-        // codes feed `methods->Char` below — they aren't keyboard scancodes,
-        // they're widget-internal ASCII-ish codes 8..27). The form-ASCII keys
-        // happen to match what KKEY_* would translate to in the InkeyToAscii
-        // table above, so a keyboard arrow and a D-Pad press both deliver the
-        // same form-ASCII to widget Char handlers.
-        //
-        // FORM_KeyProc below takes both a KKEY scancode and a GBTN index, so
-        // form-level navigation reads the gamepad directly — no synthesis
-        // through the input_frame message bus needed.
-        if (input & INPUT_MASK_JUMP)
-            key = 13; // confirm — Cross/A
-        if (input & INPUT_MASK_CANCEL)
-            key = 27; // cancel — Circle/B
-        if (input & INPUT_MASK_FORWARDS)
-            key = 11; // nav up — DPad / stick
-        if (input & INPUT_MASK_BACKWARDS)
-            key = 10; // nav down
-        if (input & INPUT_MASK_LEFT)
-            key = 8; // nav left
-        if (input & INPUT_MASK_RIGHT)
-            key = 9; // nav right
-        if (input & INPUT_MASK_START)
-            form->returncode = -69;
-        ticker = 10;
+    last_nav_input = nav_input;
+    nav_input = 0;
+    if (input_btn_held(ACT_MENU_NAV_UP_GBTN) || input_stick_held(ACT_MENU_NAV_GAXIS, ACT_MENU_NAV_UP_GDIR))
+        nav_input |= FORM_NAV_UP;
+    if (input_btn_held(ACT_MENU_NAV_DOWN_GBTN) || input_stick_held(ACT_MENU_NAV_GAXIS, ACT_MENU_NAV_DOWN_GDIR))
+        nav_input |= FORM_NAV_DOWN;
+    if (input_btn_held(ACT_MENU_NAV_LEFT_GBTN) || input_stick_held(ACT_MENU_NAV_GAXIS, ACT_MENU_NAV_LEFT_GDIR))
+        nav_input |= FORM_NAV_LEFT;
+    if (input_btn_held(ACT_MENU_NAV_RIGHT_GBTN) || input_stick_held(ACT_MENU_NAV_GAXIS, ACT_MENU_NAV_RIGHT_GDIR))
+        nav_input |= FORM_NAV_RIGHT;
+
+    // Edge-triggered confirm / cancel / start evaluated with strict priority so
+    // simultaneous presses cannot conflict and holding cannot repeat.
+    if (input_btn_just_pressed(ACT_MENU_TOGGLE_PAUSE_GBTN)) {
+        form->returncode = FORM_RETURNCODE_ABORT;
+    } else if (input_btn_just_pressed(ACT_MENU_CANCEL_GBTN)) {
+        key = FORM_KEY_CANCEL;
+    } else if (input_btn_just_pressed(ACT_MENU_CONFIRM_GBTN)) {
+        key = FORM_KEY_CONFIRM;
+    } else if (nav_input && (nav_input != last_nav_input) && (ticker < 1)) {
+        if (nav_input & FORM_NAV_UP)
+            key = FORM_KEY_UP;
+        else if (nav_input & FORM_NAV_DOWN)
+            key = FORM_KEY_DOWN;
+        else if (nav_input & FORM_NAV_LEFT)
+            key = FORM_KEY_LEFT;
+        else if (nav_input & FORM_NAV_RIGHT)
+            key = FORM_KEY_RIGHT;
+        ticker = FORM_NAV_REPEAT_TICKS;
     }
-    ticker--;
+    if (ticker > 0)
+        ticker--;
 
     if (key) {
         if (form->focus && form->focus->methods->Char && form->focus->methods->Char(form->focus, key))

@@ -29,8 +29,7 @@
 #include "engine/graphics/pipeline/aeng.h"
 #include "engine/graphics/geometry/mesh.h"
 #include "game/input_actions.h"
-#include "game/action_map/act_car.h" // ACT_CAR_ACCEL_GTRIG, ACT_CAR_*_GBTN
-#include "keybinds/keybinds.h" // KEYBINDS_is_classic_kbm_active
+#include "keybinds/keybinds.h" // KEYBINDS_is_classic_kbm_active, KEYBINDS_gp_trigger_code
 #include "engine/input/gamepad.h" // gamepad_set_shock
 #include "engine/input/gamepad_globals.h" // active_input_device
 #include "engine/input/input_frame.h" // input_trigger_raw
@@ -2813,13 +2812,19 @@ static void pedals(Vehicle* veh, VehInfo* vinfo, SLONG velocity, UBYTE& friction
                     accel = 0;
             }
 
-            // Analog throttle: scale accel by R2 trigger position (player
-            // gamepad only, never AI traffic). Full press = full accel,
-            // partial = proportional.
+            // Analog throttle: scale accel by trigger position when Accelerate
+            // is bound to L2/R2 (player gamepad only, never AI traffic). Full
+            // press = full accel, partial = proportional; digital bindings use
+            // full throttle without trigger scaling.
             if (is_player && active_input_device != INPUT_DEVICE_KEYBOARD_MOUSE) {
-                const int r2 = input_trigger_raw(ACT_CAR_ACCEL_GTRIG);
-                if (r2 > 0 && r2 < 240) {
-                    accel = static_cast<SWORD>((static_cast<SLONG>(accel) * r2) / 255);
+                const int accel_trig = KEYBINDS_gp_trigger_code(GP_CAR_ACCEL);
+                if (accel_trig >= 0) {
+                    constexpr int ANALOG_THROTTLE_FULL_THRESHOLD = 240;
+                    constexpr int ANALOG_THROTTLE_MAX = 255;
+                    const int trig_val = input_trigger_raw(accel_trig);
+                    if (trig_val > 0 && trig_val < ANALOG_THROTTLE_FULL_THRESHOLD) {
+                        accel = static_cast<SWORD>((static_cast<SLONG>(accel) * trig_val) / ANALOG_THROTTLE_MAX);
+                    }
                 }
             }
 
