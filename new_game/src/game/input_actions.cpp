@@ -3564,6 +3564,29 @@ static inline bool oc_combat_busy(SLONG sub)
         || sub == SUB_STATE_ESCAPE || sub == SUB_STATE_GRAPPLE_ATTACK;
 }
 
+// Number of rows in fight_tree[][10] (nodes 0..21; see combat_globals.cpp).
+static constexpr SLONG FIGHT_TREE_NODE_COUNT = 22;
+
+// First keyframe index of SUB_STATE_STEP_FORWARD after its 4-tick spatial
+// translation finishes (person.cpp moves while FrameIndex < 2; frames 2..5
+// are settle recovery).
+static constexpr UBYTE FIGHT_STEP_MIN_PUNCH_FRAME = 2;
+
+// Returns true when CombatNode is idle/recovery (COMBAT_NONE) and safe to
+// step-cancel. person_new_combat_node() negates CombatNode on early-press
+// combo misses while the active strike animation is still running; taking
+// abs(node) treats it as its active strike and avoids UBYTE wraparound OOB
+// reads into fight_tree[22][10].
+static bool is_combat_recovery_node(SBYTE node)
+{
+    if (node == 0)
+        return true;
+    const SLONG idx = (node < 0) ? -static_cast<SLONG>(node) : static_cast<SLONG>(node);
+    if (idx >= FIGHT_TREE_NODE_COUNT)
+        return true;
+    return get_combat_type_for_node(static_cast<UBYTE>(idx)) == COMBAT_NONE;
+}
+
 // uc_orig: apply_button_input_fight (fallen/Source/interfac.cpp)
 // Input handler for PERSON_MODE_FIGHT. Handles punch/kick direction combos, target selection,
 // fight stepping, flip, and exit from fight mode (MOVE without FORWARDS).
@@ -3703,13 +3726,19 @@ ULONG apply_button_input_fight(Thing* p_player, Thing* p_person, ULONG input)
     extern SLONG get_combat_type_for_node(UBYTE current_node);
 
     if ((pl->Pressed & INPUT_MASK_PUNCH) == 0 && (pl->Pressed & INPUT_MASK_KICK) == 0)
-        if (p_person->State == STATE_IDLE || (p_person->State == STATE_HIT_RECOIL && p_person->Draw.Tweened->FrameIndex > 2) || ((p_person->SubState == SUB_STATE_STEP_FORWARD || p_person->SubState == SUB_STATE_PUNCH || p_person->SubState == SUB_STATE_KICK)))
-            if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_NAD)
-                if (p_person->Draw.Tweened->CurrentAnim != ANIM_LEG_SWEEP)
-                    if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_LEFT)
-                        if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_RIGHT)
-                            if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_NS)
-                                if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_BEHIND) {
+        if (p_person->State == STATE_IDLE
+            || (p_person->State == STATE_HIT_RECOIL && p_person->Draw.Tweened->FrameIndex > 2)
+            || p_person->SubState == SUB_STATE_STEP_FORWARD
+            || ((p_person->SubState == SUB_STATE_PUNCH || p_person->SubState == SUB_STATE_KICK)
+                && is_combat_recovery_node(p_person->Genus.Person->CombatNode)))
+            if (p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_NAD
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_NEAR
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_FIGHT_STOMP
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_LEG_SWEEP
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_LEFT
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_RIGHT
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_NS
+                && p_person->Draw.Tweened->CurrentAnim != ANIM_KICK_BEHIND) {
                                     if (input & INPUT_MASK_BACKWARDS) {
 
                                         set_person_fight_step(p_person, 2);
@@ -3934,7 +3963,15 @@ ULONG apply_button_input_fight(Thing* p_player, Thing* p_person, ULONG input)
                 break;
             }
         }
-        if (pl->Pressed & INPUT_MASK_PUNCH) {
+        // Finish the 4-tick spatial translation of SUB_STATE_STEP_FORWARD
+        // before starting a fresh punch (settle frames 2..5 remain responsive).
+        // Directional kicks and ANIM_KICK_NAD during SUB_STATE_STEP_FORWARD
+        // stay unrestricted below.
+        const bool can_punch_from_state = (p_person->State == STATE_IDLE)
+            || (p_person->SubState == SUB_STATE_STEP_FORWARD
+                && p_person->Draw.Tweened
+                && p_person->Draw.Tweened->FrameIndex >= FIGHT_STEP_MIN_PUNCH_FRAME);
+        if ((pl->Pressed & INPUT_MASK_PUNCH) && can_punch_from_state) {
             /*
             ...directional punch code (commented out in original)...
             */
