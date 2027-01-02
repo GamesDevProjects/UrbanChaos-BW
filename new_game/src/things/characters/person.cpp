@@ -1633,6 +1633,20 @@ void set_person_dead(
     if (!quick) {
         if (locked) {
             set_locked_anim(p_thing, anim, 0);
+            if (anim == ANIM_BIGLAND_DIE && p_thing->Draw.Tweened) {
+                GameKeyFrame* f00 = p_thing->Draw.Tweened->CurrentFrame;
+                GameKeyFrame* f01 = f00 ? f00->NextFrame : nullptr;
+                if (f01 && f01->NextFrame) {
+                    // set_locked_anim() aligned WorldPos.Y to ground level via upright f00's
+                    // pelvis height (pel Y=104, lfoot Y=7). Advancing straight to compressed
+                    // landing frame f01 (pel Y=53, lfoot Y=5) without re-shifting WorldPos.Y
+                    // skips the upright frame while keeping feet and prone corpse grounded.
+                    p_thing->Draw.Tweened->CurrentFrame = f01;
+                    p_thing->Draw.Tweened->NextFrame = f01->NextFrame;
+                    p_thing->Draw.Tweened->FrameIndex = 1;
+                    p_thing->Draw.Tweened->AnimTween = 0;
+                }
+            }
         } else {
             set_anim(p_thing, anim);
         }
@@ -6692,19 +6706,25 @@ void set_person_drop_down(Thing* p_person, SLONG flag)
         p_person->SubState = SUB_STATE_DROP_DOWN;
     }
 
-    if (!(flag & PERSON_DROP_DOWN_QUEUED)) {
-        if (shotgun)
-            locked_anim_change(p_person, 0, ANIM_FALLING_AK, 0);
-        else
-            locked_anim_change(p_person, 0, ANIM_FALLING, 0);
-    } else {
-        if (shotgun)
-            queue_anim(p_person, ANIM_FALLING_QUEUED_AK);
-        else
-            queue_anim(p_person, ANIM_FALLING_QUEUED);
+    const bool keep_plunge_anim = p_person->Draw.Tweened
+        && (p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START
+            || p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_FORWARDS);
+
+    if (!keep_plunge_anim) {
+        if (!(flag & PERSON_DROP_DOWN_QUEUED)) {
+            if (shotgun)
+                locked_anim_change(p_person, 0, ANIM_FALLING_AK, 0);
+            else
+                locked_anim_change(p_person, 0, ANIM_FALLING, 0);
+        } else {
+            if (shotgun)
+                queue_anim(p_person, ANIM_FALLING_QUEUED_AK);
+            else
+                queue_anim(p_person, ANIM_FALLING_QUEUED);
+        }
+        p_person->Draw.Tweened->AnimTween = 0;
     }
     p_person->Genus.Person->Action = ACTION_DROP_DOWN;
-    p_person->Draw.Tweened->AnimTween = 0;
     p_person->Draw.Tweened->Locked = 0;
 
     if (!(flag & PERSON_DROP_DOWN_KEEP_VEL)) {
@@ -8078,6 +8098,8 @@ SLONG grab_ledge(Thing* p_person)
             if (p_person->DY > 0)
                 return (0);
 
+            StopScreamFallSound(p_person);
+
             // grab_ladder: position person at the ladder XZ and switch to STATE_CLIMB_LADDER.
             temp_pos.X = grab_x << 8;
             temp_pos.Y = p_person->WorldPos.Y;
@@ -8091,6 +8113,8 @@ SLONG grab_ledge(Thing* p_person)
             set_person_on_ladder(p_person);
             return (1);
         }
+
+        StopScreamFallSound(p_person);
 
         draw_info = p_person->Draw.Tweened;
 
@@ -8133,7 +8157,6 @@ SLONG grab_ledge(Thing* p_person)
                 MinorEffortSound(p_person);
                 break;
             case SUB_STATE_DROP_DOWN:
-                StopScreamFallSound(p_person);
                 if (p_person->Genus.Person->PersonType == PERSON_ROPER)
                     MFX_play_thing(THING_NUMBER(p_person), S_ROPER_HIT_END - 1, 0, p_person);
                 else
@@ -8561,20 +8584,32 @@ void fn_person_jumping(Thing* p_person)
             // Check for flying kick request during air phase.
             if (p_person->Genus.Person->Flags & FLAG_PERSON_REQUEST_KICK) {
                 p_person->Genus.Person->Flags &= ~FLAG_PERSON_REQUEST_KICK;
-                set_anim(p_person, ANIM_FLYKICK_START);
-                p_person->SubState = SUB_STATE_FLYING_KICK;
+                const bool is_plunging = p_person->Draw.Tweened
+                    && (p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START
+                        || p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_FORWARDS);
+                if (!is_plunging) {
+                    set_anim(p_person, ANIM_FLYKICK_START);
+                    p_person->SubState = SUB_STATE_FLYING_KICK;
+                }
             }
         }
         break;
     case SUB_STATE_FLYING_KICK:
         end = person_normal_animate(p_person);
         if (end) {
-            queue_anim(p_person, ANIM_FLYKICK_FALL);
+            if (p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START) {
+                locked_anim_change(p_person, SUB_OBJECT_PELVIS, ANIM_PLUNGE_FORWARDS);
+            } else if (p_person->Draw.Tweened->CurrentAnim != ANIM_PLUNGE_FORWARDS) {
+                queue_anim(p_person, ANIM_FLYKICK_FALL);
+            }
             p_person->SubState = SUB_STATE_FLYING_KICK_FALL;
         }
         // fall through into next case
     case SUB_STATE_FLYING_KICK_FALL:
         end = person_normal_animate(p_person);
+        if (end == 1 && p_person->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START) {
+            locked_anim_change(p_person, SUB_OBJECT_PELVIS, ANIM_PLUNGE_FORWARDS);
+        }
         if (over_nogo(p_person))
             p_person->Velocity = 0;
         end = projectile_move_thing(p_person, 3);

@@ -272,6 +272,61 @@ SLONG damage_person_on_land(Thing* p_thing)
     return (0);
 }
 
+// Fall-damage / plunge-prediction constants matching damage_person_on_land()
+// and do_floor_collide().
+constexpr SLONG FALL_DAMAGE_MIN_SPEED = 20000;    // -DY threshold where fall damage begins
+constexpr SLONG FALL_INSTANT_DEATH_SPEED = 30000; // -DY terminal/instant-death threshold
+constexpr SLONG FALL_DAMAGE_SPEED_PER_HP = 100;   // (-DY - 20000) / 100 HP per speed unit
+constexpr SLONG FALL_MAX_NON_INSTANT_HP = 99;     // HP > 99 requires instant-death speed
+constexpr SLONG FLOOR_COLLIDE_MARGIN_WU = 9;      // do_floor_collide() y <= floor_y + 9 margin
+constexpr SLONG PLUNGE_LAND_Y_OFFSET_WU = 0x50;   // pelvis-height offset for plunge slam landing
+constexpr SLONG PLUNGE_HIGH_ALT_DROP_WU = 0x600;  // high-altitude panic plunge threshold (6 storeys)
+constexpr SLONG PLUNGE_CHECK_TURN_MASK = 0x3;     // 1-in-4 ticks cadence per Thing number
+
+// Predicts whether continuing the current fall onto ground_height_wu will be
+// lethal in damage_person_on_land(), using exact discrete integer kinematics
+// matching projectile_move_thing() and predict_collision_with_floor()'s
+// 1-step lookahead + FLOOR_COLLIDE_MARGIN_WU (+9 wu) margin.
+static bool fall_will_be_lethal(const Thing* p_thing, SLONG ground_height_wu)
+{
+    const auto* p_person = p_thing->Genus.Person;
+    if (p_person->Health <= 0
+        || (p_person->pcom_bent & PCOM_BENT_PLAYERKILL)
+        || (p_person->Flags2 & FLAG2_PERSON_INVULNERABLE)
+        || p_person->pcom_ai_state == PCOM_AI_STATE_FOLLOWING) {
+        return false;
+    }
+
+    const SLONG g = (GRAVITY * TICK_RATIO) >> TICK_SHIFT;
+    if (g <= 0) {
+        return false;
+    }
+
+    const SLONG v0 = -p_thing->DY;
+    if (v0 <= 0) {
+        return false;
+    }
+
+    const SLONG health = p_person->Health;
+    const SLONG v_target = (health > FALL_MAX_NON_INSTANT_HP)
+        ? FALL_INSTANT_DEATH_SPEED
+        : (FALL_DAMAGE_MIN_SPEED + health * FALL_DAMAGE_SPEED_PER_HP);
+
+    const int64_t d_eff = static_cast<int64_t>(p_thing->WorldPos.Y)
+        - (static_cast<int64_t>(ground_height_wu + FLOOR_COLLIDE_MARGIN_WU) << 8);
+    if (d_eff <= 0) {
+        return false;
+    }
+
+    if (v0 >= v_target) {
+        return true;
+    }
+
+    const int64_t n = (static_cast<int64_t>(v_target - v0) + g - 1) / g;
+    const int64_t d_req = ((n * v0 + (static_cast<int64_t>(g) * (n * n - n + 2)) / 2) * TICK_RATIO) >> TICK_SHIFT;
+    return d_eff >= d_req;
+}
+
 // uc_orig: projectile_move_thing (fallen/Source/Darci.cpp)
 SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
 {
@@ -414,6 +469,7 @@ SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
                         // Can't land on this fence — just slide.
                     } else {
                         if (set_person_land_on_fence(p_thing, col, 1)) {
+                            StopScreamFallSound(p_thing);
                             return (2);
                         }
                     }
@@ -467,9 +523,7 @@ SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
                 new_position.Y = (new_y - foot_y + 5) << 8;
 
                 if (p_thing->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START || p_thing->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_FORWARDS) {
-                    new_position.Y = PAP_calc_map_height_at(new_position.X >> 8, new_position.Z >> 8);
-                    new_position.Y -= 0x50;
-                    new_position.Y <<= 8;
+                    new_position.Y = (new_y - PLUNGE_LAND_Y_OFFSET_WU) << 8;
                 }
 
                 move_thing_on_map(p_thing, &new_position);
@@ -539,8 +593,16 @@ SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
         }
     }
 
-    if (p_thing->DY < death_check) {
-        if ((GAME_TURN & 0x3) == THING_NUMBER(p_thing)) {
+    // Only living, conscious characters in normal aerial movement enter panic
+    // plunge / scream (never dead, dying, knocked-out, or pelvis-collision bodies).
+    const bool can_panic_plunge = !(flag & 4)
+        && p_thing->State != STATE_DYING
+        && p_thing->State != STATE_DEAD
+        && !(p_thing->Genus.Person->Flags & FLAG_PERSON_KO)
+        && p_thing->Genus.Person->Health > 0;
+
+    if (can_panic_plunge && p_thing->DY < death_check) {
+        if ((GAME_TURN & PLUNGE_CHECK_TURN_MASK) == (THING_NUMBER(p_thing) & PLUNGE_CHECK_TURN_MASK)) {
             if (p_thing->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_START || p_thing->Draw.Tweened->CurrentAnim == ANIM_PLUNGE_FORWARDS) {
                 if (MagicFrameCheck(p_thing, 2)) {
                     ScreamFallSound(p_thing);
@@ -561,9 +623,10 @@ SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
                     mz = (p_thing->WorldPos.Z >> 8) - (dz * i >> 5);
 
                     if (WITHIN(mx, 0, (PAP_SIZE_HI << 8) - 1) && WITHIN(mz, 0, (PAP_SIZE_HI << 8) - 1)) {
-                        height = PAP_calc_map_height_at(mx, mz);
+                        height = PAP_calc_height_at_thing(p_thing, mx, mz);
 
-                        if (height >= (p_thing->WorldPos.Y >> 8) - 0x600) {
+                        if (height >= (p_thing->WorldPos.Y >> 8) - PLUNGE_HIGH_ALT_DROP_WU
+                            && !fall_will_be_lethal(p_thing, height)) {
                             // Safe landing ahead — no death.
                             goto no_death;
                         }
@@ -571,6 +634,7 @@ SLONG projectile_move_thing(Thing* p_thing, SLONG flag)
                 }
 
                 // Person is going to die — start fall animation.
+                p_thing->Genus.Person->Flags2 &= ~FLAG2_SYNC_SOUNDFX;
                 locked_anim_change(p_thing, SUB_OBJECT_PELVIS, ANIM_PLUNGE_START);
 
             no_death:;
