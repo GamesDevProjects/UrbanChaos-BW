@@ -1070,7 +1070,7 @@ const char* row_hint(RowId row)
     case RowId::GamepadVibration:
         return LOC_own("Enable or disable controller vibration for impacts, explosions, and weapons.");
     case RowId::AdaptiveTriggers:
-        return LOC_own("DualSense adaptive trigger resistance and recoil effects for weapons and vehicles.");
+        return LOC_own("DualSense adaptive trigger click, resistance, and recoil effects for weapons.");
     case RowId::SwapSticks:
         return LOC_own("Swap Left and Right sticks for movement, driving, camera, and aiming.");
     case RowId::GamepadIcons:

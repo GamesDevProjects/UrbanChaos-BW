@@ -114,7 +114,7 @@ Gamepad stick, haptic, and prompt icon settings. All keys are adjustable live in
 | `camera_orbit_sensitivity` | float (0–1) | `0.4` | Gamepad camera-rotation speed. | Yes (Settings → Controls) |
 | `camera_orbit_invert_y` | bool | `false` | Invert vertical gamepad-look. | Yes (Settings → Controls) |
 | `vibration` | bool | `true` | Enable or disable controller vibration for impacts, explosions, and weapon haptics (Xbox and DualSense). | Yes (Settings → Controls) |
-| `adaptive_triggers` | bool | `true` | Enable or disable DualSense adaptive trigger resistance, click, and recoil effects (weapons and vehicles). Falls back to plain analog thresholds when `false`. | Yes (Settings → Controls) |
+| `adaptive_triggers` | bool | `true` | Enable or disable DualSense adaptive trigger resistance, click, and recoil effects for weapons (vehicle triggers stay free). Falls back to plain analog thresholds when `false`. | Yes (Settings → Controls) |
 | `swap_sticks` | bool | `false` | Swap Left and Right analog sticks for movement, driving, camera orbit, and aiming. | Yes (Settings → Controls) |
 | `icon_style` | string | `"auto"` | Controller glyph style shown in UI prompts: `"auto"` (detect DualSense vs Xbox), `"xbox"`, or `"ps"`. | Yes (Settings → Controls) |
 

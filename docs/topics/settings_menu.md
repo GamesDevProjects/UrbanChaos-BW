@@ -86,7 +86,7 @@ All Graphics toggles persist immediately and apply live through `AENG_get_detail
 | Gamepad Stick Deadzone | `gamepad.gameplay_stick_deadzone` | `float` `0.00`–`0.50`, step `0.05` | `0.25` | Live (`input_frame_reload_deadzones()`, applied by `apply_stick_deadzone()`) |
 | Gamepad Menu Deadzone | `gamepad.menu_stick_deadzone` | `float` `0.10`–`0.50`, step `0.05` | `0.25` | Live (`input_frame_reload_deadzones()`) |
 | Gamepad Vibration | `gamepad.vibration` | `bool` (`On` / `Off`) | `true` | Live (`SETTINGS_set_gamepad_vibration()`; gates PS1-style rumble & weapon haptics, calls `gamepad_rumble_stop()` immediately when off) |
-| Adaptive Triggers | `gamepad.adaptive_triggers` | `bool` (`On` / `Off`) | `true` | Live (`SETTINGS_set_adaptive_triggers()`; DualSense weapon + vehicle adaptive trigger effects; calls `gamepad_triggers_off()` immediately and falls back to analog thresholds when off) |
+| Adaptive Triggers | `gamepad.adaptive_triggers` | `bool` (`On` / `Off`) | `true` | Live (`SETTINGS_set_adaptive_triggers()`; DualSense weapon adaptive trigger effects, vehicle triggers stay free; calls `gamepad_triggers_off()` immediately and falls back to analog thresholds when off) |
 | Swap Sticks | `gamepad.swap_sticks` | `bool` (`Off` / `On`) | `false` | Live (`SETTINGS_set_swap_sticks()`; swaps Left and Right sticks for movement, driving, camera orbit, and aiming) |
 | Gamepad Icons | `gamepad.icon_style` | `Auto` / `Xbox` / `PlayStation` | `"auto"` | Live (`SETTINGS_set_gamepad_icon_style()`; overrides Xbox vs PlayStation glyph atlas in UI prompts) |
 
